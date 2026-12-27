@@ -20,7 +20,6 @@
 
 #include <algorithm>
 #include <charconv>
-#include <limits>
 #include <optional>
 #include <stdexcept>
 
@@ -53,7 +52,7 @@ std::vector<std::string_view> split(std::string_view text, char separator) {
 int number(std::string_view text, int low, int high, const char* why) {
     int value = 0;
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (error != std::errc() || end != text.data() + text.size() || value < low || value > high) bad(why);
+    if (error != std::errc() || text[0] == '-' || end != text.data() + text.size() || value < low || value > high) bad(why);
     return value;
 }
 
@@ -146,7 +145,7 @@ Game::Game(std::string_view fen) : position_({}, Color::Red) {
             if (side[slot] > INVENTORY[slot]) bad("more pieces of a kind than at the start");
 
     quiet_ = number(fields[3], 0, QUIET_LIMIT, "a bad quiet-move counter");
-    const int move = number(fields[4], 1, std::numeric_limits<int>::max(), "a bad move number");
+    const int move = number(fields[4], 1, 1000000, "a bad move number");
     first_ply_ = (static_cast<std::uint64_t>(move) - 1) * 2 + index(turn);
     const std::array<int, 2> own = {number(fields[5], 0, OWN_QUIET_LIMIT, "a bad counter of Red"),
                                     number(fields[6], 0, OWN_QUIET_LIMIT, "a bad counter of Black")};

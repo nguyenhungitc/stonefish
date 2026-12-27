@@ -398,6 +398,16 @@ void random_fens(Rng& rng) {
         default: std::swap(fen[i], fen[std::size_t(pick(rng, int(fen.size())))]); break;
         }
     }
+    if (rng() % 8 == 0) {  // a counter or a move number written in an odd way
+        static const char* const NUMBERS[] = {"-0", "+0", "00", "007", "-1", "+1", "10", "11", "79", "80", "81", "1x", "0x1", "1.0", "x", "-", "1000000",
+                                              "1000001", "2147483647", "2147483648", "99999999999999999999"};
+        std::size_t from = 0;
+        for (int spaces = 3 + pick(rng, 4); spaces > 0 && from != std::string::npos; --spaces) from = fen.find(' ', from + 1);
+        if (from != std::string::npos) {
+            const std::size_t to = std::min(fen.find(' ', from + 1), fen.size());
+            fen.replace(from + 1, to - from - 1, NUMBERS[pick(rng, int(std::size(NUMBERS)))]);
+        }
+    }
     ++tally.fens;
     Position p;
     std::string err;

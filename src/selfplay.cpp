@@ -27,6 +27,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <mutex>
 #include <random>
 #include <sstream>
@@ -194,6 +195,16 @@ void selfplay(std::istringstream& is) {
             return;
         }
     }
+    // A run that was killed can leave part of a record at the end: what follows it would be read shifted.
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(cfg.out, ec)) {
+        const auto size = std::filesystem::file_size(cfg.out, ec);
+        if (!ec && size % sizeof(TrainRecord)) std::filesystem::resize_file(cfg.out, size - size % sizeof(TrainRecord), ec);
+        if (ec) {
+            std::printf("info string selfplay: cannot repair the end of %s: %s\n", cfg.out.c_str(), ec.message().c_str());
+            return;
+        }
+    }
     FILE* f = std::fopen(cfg.out.c_str(), "ab");
     if (!f) {
         std::printf("info string cannot open %s\n", cfg.out.c_str());
@@ -202,6 +213,7 @@ void selfplay(std::istringstream& is) {
     std::fseek(f, 0, SEEK_END);
     if (std::ftell(f) == 0) std::fwrite(&RECORD_HEADER, sizeof RECORD_HEADER, 1, f);
     Stats st;
+    std::atomic<bool> failed{false};  // the file cannot be written (a full disk)
     std::atomic<int> next{0};
     std::mutex fileMutex;
     const auto t0 = std::chrono::steady_clock::now();
@@ -211,12 +223,12 @@ void selfplay(std::istringstream& is) {
         std::vector<TrainRecord> recs;
         while (true) {
             const int g = next.fetch_add(1);
-            if (g >= cfg.games) break;
+            if (g >= cfg.games || failed) break;
             recs.clear();
             const int r = play_one(cfg, mix(cfg.seed * 0x100000001B3ull + uint64_t(g)), S, recs);
             {
                 std::lock_guard<std::mutex> lock(fileMutex);
-                std::fwrite(recs.data(), sizeof(TrainRecord), recs.size(), f);
+                if (std::fwrite(recs.data(), sizeof(TrainRecord), recs.size(), f) != recs.size() || std::fflush(f)) failed = true;
             }
             st.records += recs.size();
             (r > 0 ? st.redWins : r < 0 ? st.blackWins : st.draws)++;
@@ -233,7 +245,11 @@ void selfplay(std::istringstream& is) {
     std::vector<std::thread> pool;
     for (int i = 0; i < cfg.threads; ++i) pool.emplace_back(work);
     for (auto& t : pool) t.join();
-    std::fclose(f);
+    if (std::fclose(f) || failed) {
+        std::printf("info string selfplay: writing %s failed\n", cfg.out.c_str());
+        std::fflush(stdout);
+        return;
+    }
     std::printf("info string selfplay done %d games, %llu records -> %s\n", st.games.load(),
                 (unsigned long long)st.records.load(), cfg.out.c_str());
     std::fflush(stdout);

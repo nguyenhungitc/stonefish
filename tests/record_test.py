@@ -173,6 +173,12 @@ def main():
                 need("not a file of these training records" in play(d / "bad.bin", 1, 1), "the engine appends to a file", name)
                 need((d / "bad.bin").read_bytes() == content, "the engine changed a file", name)
         print(f"record_test: {len(bad)} files of other formats refused")
+
+        (d / "bad.bin").write_bytes(good[:-5])  # a run that was killed: the partial record goes, the others stay
+        play(d / "bad.bin", 1, 1)
+        kept = len(good) // recfile.SIZE - 2  # without the header and the cut record
+        need(recfile.count(d / "bad.bin") > kept and (d / "bad.bin").read_bytes().startswith(good[:-recfile.SIZE]),
+             "selfplay does not append to a file that was cut")
     print("record_test: pass")
 
 

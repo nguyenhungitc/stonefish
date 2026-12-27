@@ -54,7 +54,7 @@ bool fail(std::string* error, const char* text) {
 // A whole number of a fen within [lo, hi].
 bool read_number(const std::string& text, int lo, int hi, int& out) {
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
-    return ec == std::errc() && end == text.data() + text.size() && out >= lo && out <= hi;
+    return ec == std::errc() && text[0] != '-' && end == text.data() + text.size() && out >= lo && out <= hi;
 }
 }  // namespace
 
