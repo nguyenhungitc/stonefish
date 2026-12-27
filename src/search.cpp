@@ -1,0 +1,1752 @@
+/*
+  Chaotic, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+
+  Chaotic is free software: you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
+
+  Chaotic is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "search.h"
+
+#include "eval.h"
+#include "nnue.h"
+#include "tt.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <thread>
+
+namespace chaotic {
+int g_ttWays = 4;  // TT entries per bucket (tt.h): 4 = one cache line, worth-based replacement
+
+namespace {
+
+// ---- tunables ----------------------------------------------------------------------------
+int P_ChanceK = 407;     // logistic scale used to average chance outcomes in expected-score space
+int P_RfpMargin = 107;
+int P_RfpDepth = 4;
+int P_NullBase = 3;
+int P_NullDiv = 162;
+int P_FutBase = 78;
+int P_FutMul = 121;
+int P_LmpBase = 5;
+int P_LmrBase = 51;      // /100
+int P_LmrDiv = 263;      // /100
+int P_AspDelta = 29;
+int P_QsDarkPly = 4;     // deepest quiescence ply at which face-down movers may capture
+int P_HistDiv = 6818;
+int P_DeltaMargin = 207;
+int P_BadCapMargin = 42;
+int P_ChanceMode = 1;        // 0 = exact Star1 windows, 1 = parent-window probes averaged
+int P_MaxChanceLayers = 1;   // full chance expansions allowed along one line (then representative)
+int P_ChanceTail = 1;         // beyond the cap: 0 = cap layer resolved by qsearch (lines end),
+                             // 1 = representative reveal at full depth from the cap layer on,
+                             // 2 = cap layer expanded at half depth, then representative at full depth
+int P_NullDepthDiv = 3;       // null-move reduction grows by depth / NullDepthDiv
+int P_PruneDepth = 6;         // move-count / futility pruning of quiets up to this depth
+int P_SmpSkip = 1;            // helper depth skipping: 0 = none, 1 = skip (d + id) % 3 == 0, 2 = skip blocks by thread
+int P_SmpDefer = 0;           // ABDADA-style deferral of moves other threads are searching, at depth >= SmpDefer (0 = off)
+int P_SmpVote = 0;            // Lazy SMP: pick the move by depth/score-weighted votes over threads (0 = main thread)
+int P_ContHist = 1;          // continuation history (1- and 2-ply) for quiet ordering / LMR
+int P_CapHist = 1;           // capture history for capture ordering
+int P_Improving = 1;         // "improving" adjustments to LMP / LMR / RFP
+int P_QsBoundPly = 0;        // quiescence plies at which a side bound to reveal or capture searches all these moves
+                             // (0: it may stand pat); with both sides near the limit the tree explodes. Elo of 0
+                             // against no limit: +26 [+10, +42] at 2,500 nodes per move, +2 +- 9 at 15,000
+int P_QsTT = 1;              // transposition table in quiescence
+int P_CheckExt = 1;          // check extension: 0 = off, 1 = while ply < 2*rootDepth+4, 2 = while ply < rootDepth
+int P_QsSee = 1;             // quiescence skips captures with SEE < -QsSeeMargin (0 = attacker-value test)
+int P_QsSeeMargin = 0;
+int P_SeeOrder = 1;          // main search orders captures with SEE < -BadCapMargin last (0 = attacker-value test)
+int P_SeeCap = 95;            // prune captures with SEE < -SeeCap * depth at depth <= SeePruneDepth (0 = off)
+int P_SeeQuiet = 29;          // prune quiet and face-down moves with SEE < -SeeQuiet * depth^2 (0 = off)
+int P_SeePruneDepth = 6;
+int P_Rule40Div = 217;        // 80-ply rule: static evals shrink by eval * min(quiet, 80) / Rule40Div (0 = off)
+int P_Rule40TTCut = 70;       // 80-ply rule: no TT cutoffs from this quiet count on (80 = cut at any count)
+int P_ChanceMate = 1;         // a reveal whose every identity mates (is mated) gets a mate value, not the saturated one
+int P_Rule40Mate = 1;         // 80-ply rule: a TT mate beyond the plies left before the draw reads as a non-mate value
+int P_TmMtg = 20;             // clock: moves-to-go estimate when none is given
+int P_TmInc = 75;             // clock: percent of the increment in the per-move optimum
+int P_TmSoft = 100;           // clock: start a new iteration only before TmSoft% of the optimum
+int P_TmStab = 100;           // clock: soft-limit scaling by decayed best-move instability (0 = off)
+int P_NodesTime = 0;          // testing: the clock runs on nodes, NodesTime nodes per millisecond (0 = wall clock)
+int P_ChancePvW = 0;          // probe mode, PV chance nodes: outcomes are searched with the window widened by this
+                              // much on both sides, so that outcome values outside the parent's window enter the
+                              // average as values rather than as bounds (0 = parent's window)
+int P_ChanceMix = 6;          // expanded chance nodes: every outcome gets an open-window search at depth - ChanceMix,
+                              // the most numerous identity a full-depth search, whose value takes the place of its
+                              // probe (ChanceMix 0 = probe mode); at an open-window (PV) node the probes are searched
+                              // at depth - ChanceMixPvReduction instead
+constexpr int ChanceMixPvReduction = 3;
+int P_ChanceMixMin = 1;       // ChanceMix only at depth >= ChanceMixMin
+int P_ChanceMixRho0 = 0;      // ChanceMix with quiescence probes: weight rho (percent, see mixValue) instead of 0
+int P_ChanceFut = 0;          // (off: it assumes that a reveal gains a piece, here it may be the enemy's)
+                              // ChanceMix with quiescence probes at a null-window node: 1 = fail low from static values when the
+                              // full-depth identity's child would be cut by reverse futility anyway (saves the probes)
+int P_ChanceFutPre = 25;      // ChanceFut is tried only when the node's static value + ChanceFutPre * depth <= alpha
+int P_ChanceNW = 1;           // ChanceMix at a null-window node: 1 = full-depth identity searched with a null window at the decision threshold
+int P_ChanceMixTT = 1;        // ChanceMix probes: 1 = an exact TT entry of sufficient depth replaces the probe search
+int P_ChanceMixTop = 1;       // ChanceMix: number of identities (most numerous first) searched at full depth
+int P_ChanceMixProbe = 1;     // ChanceMix probes: 1 = searched as PV nodes, 0 = with the node's own PV flag
+int P_ChanceXDepth = 1;      // chance nodes with depth >= ChanceXDepth are fully expanded at any layer (0 = off)
+int P_DarkLmr = 100;          // LMR of face-down moves in percent of the quiet reduction
+
+constexpr Value SAT = 10000;  // chance aggregation saturates here (mates collapse to +/-SAT)
+
+using Clock = std::chrono::steady_clock;
+
+struct Shared {
+    std::atomic<bool> stop{false};
+    // go ponder: while pondering no time limit applies; ponderhit starts the clock (ponderOffsetMs is taken off
+    // elapsed). ponderArmed / ponderHitPending carry a ponderhit that arrives before go() has started; the
+    // mutex makes prepare(), the start of go() and ponderhit() see each other's changes whole.
+    std::mutex ponderMutex;
+    std::atomic<bool> pondering{false};
+    std::atomic<bool> ponderArmed{false};
+    std::atomic<bool> ponderHitPending{false};
+    std::atomic<int64_t> ponderOffsetMs{0};
+    int mateLimit = 0;  // go mate N
+    Clock::time_point start;
+    int64_t optimumMs = 0, maximumMs = 0;
+    bool timed = false;
+    bool clockMode = false;  // wtime/btime (soft limit is adjustable)
+    int64_t nodeLimit = 0;
+    int depthLimit = 0;
+    int nThreads = 1;
+    std::vector<Move> rootMoves;  // go searchmoves
+    int multiPV = 1;              // main thread's root lines per iteration
+    int64_t raw_elapsed() const {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+    }
+    int64_t elapsed() const {
+        return std::max<int64_t>(0, raw_elapsed() - ponderOffsetMs.load(std::memory_order_relaxed));
+    }
+};
+
+int lmrTable[64][64];
+
+// Moves being searched, keyed by position and move (SmpDefer). Racy by design: a stale or overwritten
+// entry only changes the move order.
+constexpr int BUSY_BITS = 16;
+std::atomic<uint64_t> g_busy[1 << BUSY_BITS];
+constexpr int DEFER_SCORE = -(1 << 30);
+inline uint64_t busy_key(uint64_t key, Move m) { return (key ^ (uint64_t(m) * 0x9E3779B97F4A7C15ULL)) | 1; }
+inline std::atomic<uint64_t>& busy_slot(uint64_t bk) { return g_busy[bk >> (64 - BUSY_BITS)]; }
+
+// What the face-down mover of m can turn out to be: outcome i with probability cnt[i] / total (Position::draw_weight),
+// the most likely first, among equal ones the kinds of the side to move first. When m takes a face-down piece the
+// outcomes are those of a game that goes on: the piece taken was no king (Worker::king_odds).
+struct Outcomes {
+    int n = 0, total;
+    Piece pc[NUM_OUTCOMES];
+    int cnt[NUM_OUTCOMES];
+    Outcomes(const Position& p, Move m) {
+        const int d = p.dark_total() - int(p.takes_dark(m));
+        total = p.draw_total(d);
+        for (int o = 0; o < NUM_OUTCOMES; ++o) {
+            const Piece q = outcome_piece(p.stm, o);
+            const int c = p.draw_weight(q, d);
+            if (c <= 0) continue;
+            int j = n++;
+            while (j > 0 && cnt[j - 1] < c) { pc[j] = pc[j - 1]; cnt[j] = cnt[j - 1]; --j; }
+            pc[j] = q;
+            cnt[j] = c;
+        }
+    }
+};
+
+inline int pidx16(Piece p) { return (int(color_of(p)) << 3) | (int(type_of(p)) - 1); }
+
+Value value_to_tt(Value v, int ply) {
+    if (v == VALUE_NONE) return v;
+    return v >= VALUE_MATE_IN_MAX_PLY ? v + ply : v <= VALUE_MATED_IN_MAX_PLY ? v - ply : v;
+}
+// A stored mate is relative to the node it was found at, and the key does not hold the quiet count: a mate
+// found at a low count may lie past the 80-ply draw at a higher one. A mate further away than the plies left before
+// the draw therefore reads as the best (worst) non-mate value instead (Rule40Mate). This is conservative: a capture
+// or a reveal on the way would reset the count.
+Value value_from_tt(Value v, int ply, int quiet) {
+    if (v == VALUE_NONE) return v;
+    const int left = QUIET_LIMIT - quiet;
+    if (v >= VALUE_MATE_IN_MAX_PLY)
+        return P_Rule40Mate && VALUE_MATE - v > left ? VALUE_MATE_IN_MAX_PLY - 1 : v - ply;
+    if (v <= VALUE_MATED_IN_MAX_PLY)
+        return P_Rule40Mate && VALUE_MATE + v > left ? VALUE_MATED_IN_MAX_PLY + 1 : v + ply;
+    return v;
+}
+
+std::string score_str(Value v) {
+    if (v >= VALUE_MATE_IN_MAX_PLY) return "mate " + std::to_string((VALUE_MATE - v + 1) / 2);
+    if (v <= VALUE_MATED_IN_MAX_PLY) return "mate " + std::to_string(-(VALUE_MATE + v) / 2);
+    return "cp " + std::to_string(v);
+}
+
+#ifdef CHAOTIC_STATS
+// Search statistics (diagnostic builds only; single-thread meaningful).
+struct Stats {
+    uint64_t search, pv, qs, ttcut, rfp, nullTry, nullCut, cext, chance, outcomes, lmr, lmrRe, pvsRe, fh, fh1,
+        fhMoves, failLow, failLowMoves, lmp, fut, quietSearched, capSearched, darkSearched;
+    uint64_t fhCat[6], fhTT, fh1TT, loopNodes, loopTT;  // cutoff move: tt, good cap, killer/counter, bad cap, quiet, dark
+    uint64_t mixCalls, mixProbeN, mixDeepN, probeCalls, probeN;  // chance node kinds: calls, nodes
+    uint64_t mixK[6][3];  // mix at non-PV nodes by (quiescence probes / searched probes) x (fail low, inside, fail high): calls, probe nodes, deep nodes
+};
+inline Stats g_st;
+#define STAT(x) (++g_st.x)
+#define STATN(x, n) (g_st.x += (n))
+#else
+#define STAT(x) ((void)0)
+#define STATN(x, n) ((void)0)
+#endif
+
+// Least valuable attacker of square s by colour c (-1 if none), its value in *val, on p's board restricted to
+// occ (in the exchange the only other change is that s holds the last capturer, and s is never its own
+// attacker). Face-down pieces attack with the role of their start square, keeping the palace / own-half limits,
+// and are worth darkVal. Pins and facing generals are ignored. Among equal
+// values the first in this order is taken (part of the search): soldiers (behind, west, east), advisors,
+// elephants, horses (table order), king, then the rays N, S, E, W (a rook's first blocker, a cannon's second).
+int least_attacker(const Position& p, Bitboard occ, Color c, int s, int darkVal, int* val) {
+    const Piece* bd = p.board;
+    const Bitboard C = p.byColorBB[c] & occ;
+    int best = -1, bv = 1 << 30;
+    auto consider = [&](int q) {
+        const PieceType t = type_of(bd[q]);
+        const int v = t == DARK ? darkVal : t == KING ? 1 << 20 : PieceValue[t];
+        if (v < bv) { bv = v; best = q; }
+    };
+    if (const Bitboard sol = C & p.byRoleBB[SOLDIER] & BB::SoldierFrom[c][s]) {
+        const int b = s + (c == RED ? -9 : 9);
+        if (b >= 0 && b < NUM_SQ && test(sol, b)) consider(b);
+        if (s > 0 && test(sol, s - 1)) consider(s - 1);
+        if (test(sol, s + 1)) consider(s + 1);
+    }
+    if (Bitboard adv = C & p.byRoleBB[ADVISOR] & BB::AdvTo[s]) {
+        if (!in_palace(c, s)) adv &= ~p.darkBB;
+        if (adv)
+            for (int j = 0; j < T.advN[s]; ++j)
+                if (test(adv, T.advTo[s][j])) consider(T.advTo[s][j]);
+    }
+    if (Bitboard el = C & p.byRoleBB[ELEPHANT] & BB::ElephTo[s]) {
+        if (!own_half(c, s)) el &= ~p.darkBB;
+        if (el)
+            for (int j = 0; j < T.elephN[s]; ++j)
+                if (test(el, T.elephTo[s][j]) && !test(occ, T.elephEye[s][j])) consider(T.elephTo[s][j]);
+    }
+    if (const Bitboard h = C & p.byRoleBB[HORSE] & BB::HorseFrom[s])
+        for (int j = 0; j < T.horseFromN[s]; ++j)
+            if (test(h, T.horseFrom[s][j]) && !test(occ, T.horseFromLeg[s][j])) consider(T.horseFrom[s][j]);
+    if (const Bitboard k = C & p.byRoleBB[KING] & p.darkBB & BB::KingTo[s]) consider(lsb(k));  // on a king square
+    if (const int k = p.kingSq[c]; k >= 0 && test(C, k) && test(BB::PalaceAt[p.kingHome[c]], s) &&
+        std::abs(file_of(k) - file_of(s)) + std::abs(rank_of(k) - rank_of(s)) == 1)
+        consider(k);
+    const Bitboard rk = C & p.byRoleBB[ROOK], cn = C & p.byRoleBB[CANNON];
+    if ((rk | cn) & (BB::FileBB[file_of(s)] | BB::RankBB[rank_of(s)]))
+        for (int d = 0; d < 4; ++d) {
+            int f1, f2;
+            BB::blockers(s, d, occ, f1, f2);
+            if (f1 < 0) continue;
+            if (test(rk, f1)) consider(f1);
+            if (f2 >= 0 && test(cn, f2)) consider(f2);
+        }
+    *val = bv;
+    return best;
+}
+
+struct Worker {
+    Shared& G;
+    TranspositionTable& TT;
+    std::vector<std::unique_ptr<Worker>>& peers;
+    Worker(Shared& g, TranspositionTable& tt, std::vector<std::unique_ptr<Worker>>& p) : G(g), TT(tt), peers(p) {}
+    uint64_t total_nodes() const {
+        uint64_t n = 0;
+        for (auto& w : peers) n += w->nodes.load(std::memory_order_relaxed);
+        return n;
+    }
+    int64_t elapsed() const { return P_NodesTime ? int64_t(total_nodes() / uint64_t(P_NodesTime)) : G.elapsed(); }
+    int id = 0;
+    Position pos;
+    int16_t history[2][NUM_SQ][NUM_SQ];
+    int16_t contHist[16][NUM_SQ][16][NUM_SQ];  // [prev piece][prev to][piece][to]
+    int16_t capHist[16][NUM_SQ][9];            // [piece][to][captured type]
+    int8_t movedPc[MAX_PLY + 8];               // pidx16 of the piece moved at ply (-1 = null move)
+    Value staticEv[MAX_PLY + 8];
+    Move killers[MAX_PLY + 8][2];
+    Move counters[PIECE_CODES][NUM_SQ];
+    Move pv[MAX_PLY + 8][MAX_PLY + 8];
+    int pvLen[MAX_PLY + 8];
+    Move curMove[MAX_PLY + 8];
+    std::atomic<uint64_t> nodes{0};
+    int selDepth = 0;
+    int rootDepth = 0;
+    int chanceLayers = 0;
+    int maxLayers = 1;                         // chance layer cap of this search
+    // Beyond the chance layer cap a reveal plays one representative identity instead of expanding the urn.
+    bool chance_capped(int depth, int qply) const {
+        const bool xDeep = P_ChanceXDepth && qply < 0 && depth >= P_ChanceXDepth;
+        return qply >= 1 || (!xDeep && (chanceLayers > maxLayers || (P_ChanceTail == 1 && chanceLayers >= maxLayers)));
+    }
+    uint32_t calls = 0;
+    // Root bookkeeping.
+    Move bestMove = MOVE_NONE, iterBest = MOVE_NONE;
+    Value bestScore = -VALUE_INFINITE, iterScore = -VALUE_INFINITE;
+    int completedDepth = 0;
+    std::vector<Move> bestPv;
+    // MultiPV: line pvIdx of an iteration searches the root without the moves of lines 0..pvIdx-1
+    // (rootExcl), with rootHint as its root TT move. Line 0 is the ordinary search.
+    struct RootLine {
+        Move move = MOVE_NONE;
+        Value score = -VALUE_INFINITE;
+        int selDepth = 0;
+        std::vector<Move> pv;
+    };
+    int pvIdx = 0;
+    Move rootHint = MOVE_NONE;
+    std::vector<Move> rootExcl;
+    std::vector<RootLine> lines;  // last completed iteration's lines, best first (MultiPV > 1 only)
+    const std::function<void(const std::string&)>* info = nullptr;
+
+    double eK = 300.0, eMin = 0.0, eMax = 1.0;
+
+    // Network accumulators per search ply (lazily updated along the current line).
+    bool useNN = false;
+    nnue::Accumulator acc[MAX_PLY + 10];
+    nnue::Dirty dirty[MAX_PLY + 10];
+    bool accOk[MAX_PLY + 10];
+    // The raw static eval, as the transposition table keeps it: it does not depend on the quiet count (the
+    // table's key does not hold it). rule40() gives the value at the node's count.
+    Value eval_at(int ply) {
+        if (!useNN) return classical_eval(pos);
+        if (!accOk[ply]) {
+            int k = ply;
+            while (k > 0 && !accOk[k]) --k;
+            bool ok = accOk[k];
+            for (int j = k + 1; ok && j <= ply; ++j) {
+                nnue::update(acc[j - 1], acc[j], dirty[j]);
+                accOk[j] = true;
+            }
+            if (!ok) { nnue::refresh(pos, acc[ply]); accOk[ply] = true; }
+        }
+#ifdef CHAOTIC_VERIFY_NNUE
+        {
+            static thread_local nnue::Accumulator chk;
+            nnue::refresh(pos, chk);
+            const Value a = nnue::evaluate(acc[ply], pos.stm), b = nnue::evaluate(chk, pos.stm);
+            if (a != b) { std::fprintf(stderr, "NNUE mismatch %d vs %d\n", int(a), int(b)); std::abort(); }
+        }
+#endif
+#ifdef CHAOTIC_VERIFY_NNUE
+        if (acc[ply].hnn.m.quiet != pos.quiet) { std::fprintf(stderr, "quiet count mismatch\n"); std::abort(); }
+#endif
+        return nnue::evaluate_base(acc[ply], pos.stm);
+    }
+
+    void clear() {
+        std::memset(history, 0, sizeof history);
+        std::memset(contHist, 0, sizeof contHist);
+        std::memset(capHist, 0, sizeof capHist);
+        std::memset(killers, 0, sizeof killers);
+        std::memset(counters, 0, sizeof counters);
+    }
+    // Expected score of a value. The table holds the same expression for every value in [-SAT, SAT], so a lookup
+    // returns exactly what the formula would.
+    double v2e(Value v) const {
+        v = std::clamp(v, -SAT, SAT);
+        return v2eTab.empty() ? v2e_exact(v) : v2eTab[std::size_t(v + SAT)];
+    }
+    double v2e_exact(Value v) const { return 1.0 / (1.0 + std::exp(-double(v) / eK)); }
+    std::vector<double> v2eTab;
+    double v2eTabK = -1.0;
+    void set_eK(double k) {
+        eK = k;
+        if (v2eTabK == k && !v2eTab.empty()) return;
+        v2eTab.resize(std::size_t(2 * SAT + 1));
+        for (Value v = -SAT; v <= SAT; ++v) v2eTab[std::size_t(v + SAT)] = v2e_exact(v);
+        v2eTabK = k;
+    }
+    double e2v(double e) const { return eK * std::log(e / (1.0 - e)); }
+
+    // The value of a chance node with the expected score c e(v) + off, where v = search(ca, cb) is the value of the one
+    // outcome that is still open and (ca, cb) the node's window mapped through that expression. nonPv: a null window.
+    template <class F>
+    Value through(Value alpha, Value beta, double c, double off, bool nonPv, F&& search) {
+        const double a = (v2e(alpha) - off) / c, b = (v2e(beta) - off) / c;
+        if (a >= eMax) return alpha;
+        if (b <= eMin) return beta;
+        Value ca = a <= eMin ? -VALUE_INFINITE : std::max(Value(std::floor(e2v(a))), -SAT);
+        Value cb = b >= eMax ? VALUE_INFINITE : std::min(Value(std::ceil(e2v(b))), SAT);
+        if (cb <= ca) cb = ca + 1;
+        auto mapped = [&](Value x) {
+            return std::clamp(Value(std::lround(e2v(std::clamp(c * v2e(x) + off, eMin, eMax)))), -SAT, SAT);
+        };
+        if (P_ChanceNW && nonPv && beta - alpha == 1) {
+            // Only the side of beta matters here. A window wider than one point would be searched by a non-PV node
+            // without re-searches, and a value inside it is only a bound; so the outcome gets the null window at the
+            // smallest value whose mapped result reaches beta.
+            Value lo = std::max(ca, Value(-SAT)), hi = std::min(cb, SAT);
+            while (hi < SAT && mapped(hi) < beta) hi = std::min(SAT, Value(hi + 8));
+            while (lo > -SAT && mapped(lo) >= beta) lo = std::max(Value(-SAT), Value(lo - 8));
+            if (mapped(hi) < beta) return alpha;
+            if (mapped(lo) >= beta) return beta;
+            while (hi - lo > 1) {
+                const Value mid = lo + (hi - lo) / 2;
+                if (mapped(mid) >= beta) hi = mid; else lo = mid;
+            }
+            ca = hi - 1;
+            cb = hi;
+        }
+        const Value v = search(ca, cb);
+        if (G.stop) return VALUE_ZERO;
+        const Value r = mapped(v);
+        if (v <= ca) return std::min(r, alpha);
+        if (v >= cb) return std::max(r, beta);
+        return r;  // exact up to rounding
+    }
+
+    void bump() { nodes.store(nodes.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed); }
+    void check_time();
+    void iterate();
+    Value search(Value alpha, Value beta, int depth, int ply, bool pvNode, bool cutNode);
+    Value qsearch(Value alpha, Value beta, int ply, int qply);
+    Value child(Move m, Value alpha, Value beta, int depth, int ply, bool pvNode, bool cutNode, int qply);
+    Value child_reveal(Move m, Value alpha, Value beta, int depth, int ply, bool pvNode, bool cutNode, int qply);
+    // The capture of a face-down piece while a king is hidden: it takes the enemy king and wins with probability win,
+    // the own one and loses with probability loss, else the game goes on.
+    struct KingOdds {
+        double win = 0.0, loss = 0.0;
+        double open() const { return 1.0 - win - loss; }
+        explicit operator bool() const { return win > 0.0 || loss > 0.0; }
+    };
+    KingOdds king_odds(Move m) const {
+        KingOdds o;
+        if (!pos.takes_dark(m)) return o;
+        const double p = 1.0 / pos.dark_total();
+        if (pos.king_hidden(~pos.stm)) o.win = p;
+        if (pos.king_hidden(pos.stm)) o.loss = p;
+        return o;
+    }
+    // What these odds are worth beside the material of the capture, in a position of value v.
+    Value king_gain(const KingOdds& o, Value v) const {
+        const double e = v2e(v);
+        return std::clamp(Value(e2v(std::clamp(e * o.open() + o.win, eMin, eMax))) - std::clamp(v, -SAT, SAT), -2000, 2000);
+    }
+    Value child_core(Move m, Value alpha, Value beta, int depth, int ply, bool pvNode, bool cutNode, int qply);
+    int piece_value(int s) const {
+        const Piece p = pos.board[s];
+        return type_of(p) == DARK ? g_darkValue : PieceValue[type_of(p)];
+    }
+    // What the side to move wins by taking what stands on s: an own face-down piece is lost.
+    int victim_value(int s) const { return color_of(pos.board[s]) == pos.stm ? -piece_value(s) : piece_value(s); }
+    // The end of the game at a node below the root (docs/rules.md, section 8): the last move has been judged by the
+    // rules, or the side to move takes the king left open. A side without a move has lost, even at the 80th ply.
+    bool game_over(int ply, Value& v) const {
+        const int rs = pos.repetition_status();
+        if (rs) v = rs == 1 ? VALUE_DRAW : rs == 2 ? VALUE_KNOWN_WIN : -VALUE_KNOWN_WIN;
+        else if (pos.quiet >= QUIET_LIMIT) v = pos.has_move() ? VALUE_DRAW : mated_in(ply);
+        else if (pos.kingOpen) v = mate_in(ply + 1);
+        else return false;
+        return true;
+    }
+    bool see_ge(Move m, int threshold) const { return search::see_ge(pos, m, threshold); }
+    // 80-ply rule: a static eval shrinks towards the draw as the quiet count grows, so that the search prefers
+    // the line that makes progress (a capture) over one that runs the clock out. Applied here, not in eval_at, so the
+    // TT keeps the raw eval: the key does not hold the count, and one entry serves positions of any count.
+    // The network has its own damping (hnn::damped_value, the one it was trained with): its raw eval is the value
+    // before that damping, and Rule40Div only shrinks the classical evaluation (no net loaded).
+    Value rule40(Value raw) const {
+        if (raw == VALUE_NONE) return raw;
+        if (useNN) return nnue::value_at(raw, pos.quiet);
+        if (!P_Rule40Div) return raw;
+        return Value(raw - raw * std::min<int>(pos.quiet, QUIET_LIMIT) / P_Rule40Div);
+    }
+    static void gravity(int16_t& h, int bonus) { h = int16_t(h + bonus - h * std::abs(bonus) / 16384); }
+    void update_history(Color c, Move m, int bonus) { gravity(history[c][from_sq(m)][to_sq(m)], bonus); }
+    // Quiet statistics: butterfly + continuation (1 and 2 plies back). pc = pidx16 of the mover.
+    int quiet_stat(Color c, Move m, int pc, int ply) const {
+        int s = history[c][from_sq(m)][to_sq(m)];
+        if (P_ContHist) {
+            const int to = to_sq(m);
+            if (ply >= 1 && movedPc[ply - 1] >= 0) s += contHist[movedPc[ply - 1]][to_sq(curMove[ply - 1])][pc][to];
+            if (ply >= 2 && movedPc[ply - 2] >= 0) s += contHist[movedPc[ply - 2]][to_sq(curMove[ply - 2])][pc][to];
+        }
+        return s;
+    }
+    void update_quiet(Color c, Move m, int pc, int ply, int bonus) {
+        update_history(c, m, bonus);
+        if (!P_ContHist) return;
+        const int to = to_sq(m);
+        if (ply >= 1 && movedPc[ply - 1] >= 0) gravity(contHist[movedPc[ply - 1]][to_sq(curMove[ply - 1])][pc][to], bonus);
+        if (ply >= 2 && movedPc[ply - 2] >= 0) gravity(contHist[movedPc[ply - 2]][to_sq(curMove[ply - 2])][pc][to], bonus);
+    }
+    void report(int depth, Value v, Bound bound);
+    void report_line(int depth, int multiPv, int seldepth, Value v, const std::vector<Move>& line, Bound bound);
+};
+
+// Every worker checks the limits, not only the main one: when the machine is oversubscribed (several games at
+// once), the main thread may not run again until long after the deadline while the helpers keep searching.
+void Worker::check_time() {
+    if ((++calls & 1023) != 0) return;
+    if (G.timed && !G.pondering.load(std::memory_order_relaxed) && elapsed() >= G.maximumMs) G.stop = true;
+    if (G.nodeLimit && total_nodes() >= uint64_t(G.nodeLimit)) G.stop = true;
+}
+
+// Evaluates a move from the side to move's perspective. A capture of a face-down piece is first a chance node over the
+// kings: E = win + open * E(the game goes on), averaged in expected-score space. It is worth a mate only when no outcome
+// saves the other side.
+Value Worker::child(Move m, Value alpha, Value beta, int depth, int ply, bool pvNode, bool cutNode, int qply) {
+    const KingOdds odds = king_odds(m);
+    if (!odds) return child_reveal(m, alpha, beta, depth, ply, pvNode, cutNode, qply);
+    curMove[ply] = base_move(m);
+    pvLen[ply + 1] = 0;
+    // As many face-down pieces as hidden kings: the capture ends the game.
+    if (pos.dark_total() == pos.hidden_kings()) {
+        if (odds.loss == 0.0) return mate_in(ply + 1);
+        if (odds.win == 0.0) return mated_in(ply + 1);
+        return VALUE_DRAW;
+    }
+    const bool exposes = !pos.safe(m);  // the own king is taken next, if the game goes on
+    auto open = [&](Value a, Value b) {
+        return exposes ? mated_in(ply + 2) : child_reveal(m, a, b, depth, ply, pvNode, cutNode, qply);
+    };
+    // Outside the saturated scale only a mate in every outcome matters.
+    if (alpha >= SAT) {
+        if (odds.loss > 0.0) return alpha;
+        const Value lo = std::max(alpha, Value(VALUE_MATE_IN_MAX_PLY - 1));
+        const Value v = open(lo, std::max(beta, Value(lo + 1)));
+        return v > lo ? v : alpha;
+    }
+    if (beta <= -SAT) {
+        if (odds.win > 0.0) return beta;
+        const Value hi = VALUE_MATED_IN_MAX_PLY + 1;
+        const Value v = open(std::min(alpha, VALUE_MATED_IN_MAX_PLY), hi);
+        return v < hi ? v : beta;
+    }
+    Value last = VALUE_NONE;
+    const Value r = through(alpha, beta, odds.open(), odds.win * eMax + odds.loss * eMin, !pvNode,
+                            [&](Value a, Value b) { return last = open(a, b); });
+    if (last != VALUE_NONE && !G.stop) {
+        if (last >= VALUE_MATE_IN_MAX_PLY && odds.loss == 0.0) return last;
+        if (last <= VALUE_MATED_IN_MAX_PLY && odds.win == 0.0) return last;
+    }
+    return r;
+}
+
+// Mates through a chance node. The aggregate lives on the saturated scale [-SAT, SAT], so a reveal that mates
+// whatever the identity used to be worth SAT, below any mate found elsewhere: it could neither be chosen over a
+// slower plain mate nor shown as a mate. With ChanceMate the node gets a mate value when every identity mates
+// (every identity is mated); the value is the smallest of the outcomes, the slowest mate (the quickest loss), which
+// is what the side to move is sure of. Otherwise the value stays on the saturated scale.
+// The test searches each identity at full depth with a window that only separates mates from the rest, so it runs
+// only where the window reaches past the saturated scale: alpha >= SAT (a mate is already in hand), beta <= -SAT, or
+// an aggregate that saturated. Main search only; quiescence keeps the saturated values.
+Value Worker::child_reveal(Move m, Value alpha, Value beta, int depth, int ply, bool pvNode, bool cutNode, int qply) {
+    Position& p = pos;
+    // Beyond the cap the representative's own value passes through, mates included.
+    if (!P_ChanceMate || qply >= 0 || !p.is_dark_move(m) || chance_capped(depth, qply))
+        return child_core(m, alpha, beta, depth, ply, pvNode, cutNode, qply);
+    const Outcomes oc(p, m);
+    const int n = oc.n;
+    if (n < 2) return child_core(m, alpha, beta, depth, ply, pvNode, cutNode, qply);
+    curMove[ply] = base_move(m);
+    movedPc[ply] = int8_t(pidx16(p.board[from_sq(m)]));
+    const int from = from_sq(m), to = to_sq(m);
+    auto outcome = [&](Piece q, Value a, Value b) {
+        const Move om = make_move(from, to, q);
+        StateInfo st;
+        TT.prefetch(p.tt_key_after(om));
+        if (useNN) {
+            nnue::make_dirty(p, om, dirty[ply + 1]);
+            accOk[ply + 1] = false;
+        }
+        p.do_move(om, st);
+        bump();
+        ++chanceLayers;  // the outcomes lie one chance layer down, as in child_core
+        const Value v = -search(-b, -a, depth, ply + 1, pvNode, !cutNode);
+        --chanceLayers;
+        p.undo_move(om, st);
+        return v;
+    };
+    // Every identity mates: their minimum (a mate value, exact or a bound), else VALUE_NONE. A minimum at or below
+    // alpha >= MATE_IN_MAX_PLY - 1 is a fail low whether or not the others mate, so it returns alpha.
+    auto allWin = [&]() -> Value {
+        const Value lo = std::max(alpha, Value(VALUE_MATE_IN_MAX_PLY - 1));
+        Value mn = std::max(beta, Value(lo + 1));
+        for (int i = 0; i < n; ++i) {
+            const Value v = outcome(oc.pc[i], lo, mn);  // a value >= mn leaves the minimum as it is
+            if (G.stop) return VALUE_ZERO;
+            if (v <= lo) return lo == alpha ? alpha : VALUE_NONE;
+            mn = std::min(mn, v);
+        }
+        return mn;
+    };
+    // Every identity is mated: their minimum (exact, or a bound at or below alpha), else VALUE_NONE.
+    auto allLoss = [&]() -> Value {
+        const Value hi = VALUE_MATED_IN_MAX_PLY + 1;
+        const Value lo = std::min(alpha, VALUE_MATED_IN_MAX_PLY);
+        Value mn = hi;
+        for (int i = 0; i < n; ++i) {
+            const Value v = outcome(oc.pc[i], lo, hi);
+            if (G.stop) return VALUE_ZERO;
+            if (v >= hi) return VALUE_NONE;
+            mn = std::min(mn, v);
+        }
+        return mn;
+    };
+    if (alpha >= SAT) {  // the saturated aggregate fails low: only an all-identity mate can beat alpha
+        const Value w = allWin();
+        return w == VALUE_NONE ? alpha : w;
+    }
+    if (beta <= -SAT) {  // the saturated aggregate fails high unless every identity is mated
+        const Value l = allLoss();
+        return l == VALUE_NONE ? beta : l;
+    }
+    const Value r = child_core(m, alpha, beta, depth, ply, pvNode, cutNode, qply);
+    if (G.stop) return r;
+    if (r >= SAT && beta > SAT) {
+        const Value w = allWin();
+        return w == VALUE_NONE ? r : w;
+    }
+    if (r <= -SAT && alpha < -SAT) {
+        const Value l = allLoss();
+        return l == VALUE_NONE ? r : l;
+    }
+    return r;
+}
+
+// Evaluates a move that does not take a king from the side to move's perspective. A face-down mover turns it into a
+// chance node over the urn; outcomes are averaged in expected-score space with Star1 windows.
+// Chance results are fail-hard: alpha (fail low), beta (fail high) or an exact value in between.
+Value Worker::child_core(Move m, Value alpha, Value beta, int depth, int ply, bool pvNode, bool cutNode, int qply) {
+    Position& p = pos;
+    curMove[ply] = base_move(m);
+    movedPc[ply] = int8_t(pidx16(p.board[from_sq(m)]));
+    auto sub = [&](Move mm, Value a, Value b, int d) {
+        StateInfo st;
+        TT.prefetch(p.tt_key_after(mm));
+        if (useNN) {
+            nnue::make_dirty(p, mm, dirty[ply + 1]);
+            accOk[ply + 1] = false;
+        }
+        p.do_move(mm, st);
+        bump();
+        const Value v = qply >= 0 ? -qsearch(-b, -a, ply + 1, qply + 1)
+                                  : -search(-b, -a, d, ply + 1, pvNode, !cutNode);
+        p.undo_move(mm, st);
+        return v;
+    };
+    if (!p.is_dark_move(m)) return sub(m, alpha, beta, depth);
+    // An aggregated chance value lies in [-SAT, SAT]. A fail-hard bound outside that range (a window wider than the
+    // saturated scale, e.g. the infinite root window) is the saturated value itself, not a bound.
+    auto sat = [](Value v) { return std::clamp(v, Value(-SAT), SAT); };
+
+    const Color us = p.stm;
+    const int from = from_sq(m), to = to_sq(m);
+    const Outcomes oc(p, m);
+    const int n = oc.n;
+    const int* cnt = oc.cnt;
+    // Bounded chance expansion: deep in quiescence or beyond MaxChanceLayers+1 chance layers on this
+    // line, play one representative reveal (the identity whose value is closest to the urn mean).
+    int repI = 0;  // the outcomes are sorted by weight: 0 is the most likely identity
+    if (n > 1) {
+        const int mean = urn_mean_value(p, us);
+        int bestDiff = 1 << 30;
+        for (int i = 0; i < n; ++i) {
+            if (type_of(oc.pc[i]) == KING) continue;  // no typical identity
+            const int value = PieceValue[type_of(oc.pc[i])];
+            const int diff = std::abs((color_of(oc.pc[i]) == us ? value : -value) - mean);
+            if (diff < bestDiff) { bestDiff = diff; repI = i; }
+        }
+    }
+    auto subPv = [&](Move mm, int d) {  // open-window value of an outcome, searched as a PV node
+        StateInfo st;
+        TT.prefetch(p.tt_key_after(mm));
+        if (useNN) {
+            nnue::make_dirty(p, mm, dirty[ply + 1]);
+            accOk[ply + 1] = false;
+        }
+        p.do_move(mm, st);
+        bump();
+        Value v = VALUE_NONE;
+        if (P_ChanceMixTT) {
+            bool hit;
+            TTEntry e{};
+            TT.probe(p.tt_key(), hit, e);
+            if (hit && e.depth >= d && Bound(e.genBound & 3) == BOUND_EXACT && p.quiet < P_Rule40TTCut) {
+                const Value tv = value_from_tt(e.value, ply + 1, p.quiet);
+                if (tv != VALUE_NONE && std::abs(tv) < VALUE_KNOWN_WIN) v = -tv;
+            }
+        }
+        if (v == VALUE_NONE) v = -search(-VALUE_INFINITE, VALUE_INFINITE, d, ply + 1, true, false);
+        p.undo_move(mm, st);
+        return v;
+    };
+    // ChanceMix value: E[v] ~ sum_i p_i v_s(i) + c (v_deep(rep) - v_s(rep)) in expected-score space, with probe values
+    // v_s (open-window searches at depth pd) of every identity, rep the most numerous one (0) and
+    // c = p_rep + (1 - p_rep) rho; rho = 0 puts v_deep(rep) in the place of v_s(rep). The representative is searched
+    // with the window mapped through the combination.
+    auto mixValue = [&](int pd, bool pvProbe, int rhoPct, int top) -> Value {
+        constexpr int cvI = 0;
+        double dl = 0.0, e0[NUM_OUTCOMES] = {};
+#ifdef CHAOTIC_STATS
+        const uint64_t sn0 = nodes.load(std::memory_order_relaxed);
+#endif
+        // With rho 0 and one full-depth identity the probe of that identity cancels out of the value: not searched.
+        const bool skipRep = pvProbe && rhoPct == 0 && top <= 1;
+        for (int i = 0; i < n; ++i) {
+            if (skipRep && i == cvI) continue;  // e0[cvI] = 0 cancels below
+            const Move pm = make_move(from, to, oc.pc[i]);
+            e0[i] = v2e(pvProbe && pd > 0 ? subPv(pm, pd) : sub(pm, -VALUE_INFINITE, VALUE_INFINITE, pd));
+            if (G.stop) return VALUE_ZERO;
+        }
+        // Further full-depth identities (least numerous of them first): each is searched with the window that the
+        // current values of the others leave for it, and its value (or bound) replaces its probe value.
+        double deepMass = 0.0;
+        for (int j = top > 1 ? std::min(top, n) - 1 : -1; j >= 0; --j) {
+            if (j == cvI) continue;
+            const double pj = double(cnt[j]) / oc.total;
+            double offj = 0.0;
+            for (int i = 0; i < n; ++i)
+                if (i != j) offj += double(cnt[i]) / oc.total * e0[i];
+            const double aj = (v2e(alpha) - offj) / pj, bj = (v2e(beta) - offj) / pj;
+            if (aj >= eMax || bj <= eMin) continue;  // this identity alone cannot move the node across the window
+            const Value caj = aj <= eMin ? -VALUE_INFINITE : std::max(Value(std::floor(e2v(aj))), -SAT);
+            Value cbj = bj >= eMax ? VALUE_INFINITE : std::min(Value(std::ceil(e2v(bj))), SAT);
+            if (cbj <= caj) cbj = caj + 1;
+            const Value vj = sub(make_move(from, to, oc.pc[j]), caj, cbj, depth);
+            if (G.stop) return VALUE_ZERO;
+            e0[j] = std::clamp(v2e(vj), eMin, eMax);
+            deepMass += pj;
+        }
+        for (int i = 0; i < n; ++i) dl += double(cnt[i]) / oc.total * (e0[i] - e0[cvI]);
+        const double pr = double(cnt[cvI]) / oc.total;
+        const double c = rhoPct >= 100 ? 1.0 : pr + (1.0 - pr - deepMass) * rhoPct / 100.0;
+        const double off = dl + (1.0 - c) * e0[cvI];  // E = c e(v_deep) + off
+        return through(alpha, beta, c, off, !pvNode, [&](Value ca, Value cb) {
+#ifdef CHAOTIC_STATS
+            const uint64_t sn1 = nodes.load(std::memory_order_relaxed);
+#endif
+            const Value v = sub(make_move(from, to, oc.pc[cvI]), ca, cb, depth);
+#ifdef CHAOTIC_STATS
+            const uint64_t sn2 = nodes.load(std::memory_order_relaxed);
+            if (pvProbe) { ++g_st.mixCalls; g_st.mixProbeN += sn1 - sn0; g_st.mixDeepN += sn2 - sn1; }
+            if (pvProbe && !pvNode) {
+                const int k = (pd > 0 ? 3 : 0) + (v <= ca ? 0 : v >= cb ? 2 : 1);
+                ++g_st.mixK[k][0]; g_st.mixK[k][1] += sn1 - sn0; g_st.mixK[k][2] += sn2 - sn1;
+            }
+#endif
+            return v;
+        });
+    };
+    struct LayerGuard {
+        int& c;
+        explicit LayerGuard(int& x) : c(x) { ++c; }
+        ~LayerGuard() { --c; }
+    };
+    const bool xDeep = P_ChanceXDepth && qply < 0 && depth >= P_ChanceXDepth;
+    if (n == 1 || chance_capped(depth, qply)) return sub(make_move(from, to, oc.pc[repI]), alpha, beta, depth);
+    if (P_ChanceMix && qply < 0 && depth >= P_ChanceMixMin && alpha < SAT && beta > -SAT) {
+        STAT(chance);
+        LayerGuard guard(chanceLayers);
+        const int pd = depth - (pvNode && beta - alpha > 1 ? ChanceMixPvReduction : P_ChanceMix);
+        if (P_ChanceFut && !pvNode && beta - alpha == 1 && pd <= 0 && depth <= P_RfpDepth &&
+            P_ChanceMixRho0 == 0 && P_ChanceMixTop == 1 &&
+            std::abs(alpha) < VALUE_KNOWN_WIN &&
+            staticEv[ply] != VALUE_NONE && staticEv[ply] + P_ChanceFutPre * depth <= alpha) {
+            // After a reveal that gives no check the opponent can stand pat, so a quiescence probe is at most the
+            // static value. If the static values of the other identities already leave the full-depth identity
+            // more than the reverse-futility margin short, its search would be cut at once and the node fails low.
+            const double pr = double(cnt[0]) / oc.total;
+            double offS = 0.0;
+            Value sRep = VALUE_NONE;
+            bool ok = true;
+            for (int i = 0; i < n && ok; ++i) {
+                const Move pm = make_move(from, to, oc.pc[i]);
+                StateInfo st;
+                if (useNN) {
+                    nnue::make_dirty(p, pm, dirty[ply + 1]);
+                    accOk[ply + 1] = false;
+                }
+                p.do_move(pm, st);
+                bump();
+                if (p.checkHist.back() != 0) ok = false;
+                const Value sv = ok ? Value(-rule40(eval_at(ply + 1))) : VALUE_ZERO;
+                p.undo_move(pm, st);
+                if (i == 0) sRep = sv; else offS += double(cnt[i]) / oc.total * v2e(sv);
+                // The remaining identities at their best cannot rescue the node either: stop early.
+                if (ok && i == 0 && sRep >= VALUE_KNOWN_WIN) ok = false;
+            }
+            if (ok && pr * v2e(sRep + P_RfpMargin * depth) + offS <= v2e(alpha)) {
+                STAT(rfp);
+                const Value r = Value(std::lround(e2v(std::clamp(pr * v2e(sRep) + offS, eMin, eMax))));
+                return sat(std::min(alpha, r));
+            }
+        }
+        return sat(mixValue(std::max(0, pd), P_ChanceMixProbe != 0, pd <= 0 ? P_ChanceMixRho0 : 0, P_ChanceMixTop));
+    }
+    // Every identity (oc.pc[i], probability cnt[i] / total) is an outcome, searched at depth d. At the outermost
+    // permitted layer, outcomes are resolved by quiescence only.
+    const int d = chanceLayers < maxLayers || xDeep ? depth : P_ChanceTail == 2 ? depth / 2 : 0;
+    STAT(chance);
+    STATN(outcomes, n);
+    if (alpha >= SAT) return alpha;
+    if (beta <= -SAT) return beta;
+    LayerGuard guard(chanceLayers);
+
+    const double total = oc.total;
+    const double a = v2e(alpha), b = v2e(beta);
+    if (P_ChanceMode == 0) {
+        // Exact Star1: child windows guarantee that any child failure makes this node fail.
+        double S = 0.0, R = 1.0;
+        for (int i = 0; i < n; ++i) {
+            const double pi = cnt[i] / total;
+            R = i == n - 1 ? 0.0 : R - pi;
+            const double lo = (a - S - R * eMax) / pi;
+            const double hi = (b - S - R * eMin) / pi;
+            if (lo >= eMax) return sat(alpha);
+            if (hi <= eMin) return sat(beta);
+            const Value ca = lo <= eMin ? -VALUE_INFINITE : std::max(Value(std::floor(e2v(lo))), -SAT);
+            Value cb = hi >= eMax ? VALUE_INFINITE : std::min(Value(std::ceil(e2v(hi))), SAT);
+            if (cb <= ca) cb = ca + 1;
+            const Value v = sub(make_move(from, to, oc.pc[i]), ca, cb, d);
+            if (G.stop) return VALUE_ZERO;
+            if (v <= ca) return sat(alpha);
+            if (v >= cb) return sat(beta);
+            S += pi * v2e(v);
+        }
+        const double e = std::clamp(S, eMin, eMax);
+        const Value r = std::clamp(Value(std::lround(e2v(e))), -SAT, SAT);
+        return std::clamp(r, alpha, beta);
+    }
+    // Probe mode: every outcome is searched with the parent's window and the fail-soft results are
+    // averaged in expected-score space. Sound early exits use one-sided bounds of finished outcomes.
+    Value wa = alpha, wb = beta;
+    if (P_ChancePvW && pvNode && qply < 0 && beta - alpha > 1) {
+        wa = std::max(alpha - P_ChancePvW, -VALUE_INFINITE);
+        wb = std::min(beta + P_ChancePvW, VALUE_INFINITE);
+    }
+    double S = 0.0, sLo = 0.0, sHi = 0.0, R = 1.0;
+#ifdef CHAOTIC_STATS
+    struct ProbeStat {
+        Worker& w; uint64_t n0;
+        explicit ProbeStat(Worker& x) : w(x), n0(x.nodes.load(std::memory_order_relaxed)) {}
+        ~ProbeStat() { ++g_st.probeCalls; g_st.probeN += w.nodes.load(std::memory_order_relaxed) - n0; }
+    } probeStat(*this);
+#endif
+    for (int i = 0; i < n; ++i) {
+        const double pi = cnt[i] / total;
+        R = i == n - 1 ? 0.0 : R - pi;
+        const Value v = sub(make_move(from, to, oc.pc[i]), wa, wb, d);
+        if (G.stop) return VALUE_ZERO;
+        const double e = v2e(v);
+        S += pi * e;
+        sLo += pi * (v <= wa ? eMin : e);
+        sHi += pi * (v >= wb ? eMax : e);
+        if (sLo + R * eMin >= b) return sat(std::max(beta, Value(std::lround(e2v(std::clamp(sLo + R * eMin, eMin, eMax))))));
+        if (sHi + R * eMax <= a) return sat(std::min(alpha, Value(std::lround(e2v(std::clamp(sHi + R * eMax, eMin, eMax))))));
+    }
+    return std::clamp(Value(std::lround(e2v(std::clamp(S, eMin, eMax)))), -SAT, SAT);
+}
+
+Value Worker::qsearch(Value alpha, Value beta, int ply, int qply) {
+    STAT(qs);
+    check_time();
+    if (G.stop) return VALUE_ZERO;
+    pvLen[ply] = 0;
+    Position& p = pos;
+    if (ply > selDepth) selDepth = ply;
+    const bool inCheck = p.checkHist.back() != 0;
+    // The rules that end the game, as search() applies them: the parent's move may have been a quiet one (the last
+    // move of the main search, a check evasion).
+    if (Value over; ply > 0 && game_over(ply, over)) return over;
+    if (ply >= MAX_PLY) return rule40(eval_at(ply));
+    const Color us = p.stm;
+    // In check, or bound to reveal or capture, the side to move cannot stand pat: every legal move is searched.
+    const bool isBound = (inCheck || qply < P_QsBoundPly) && p.bound(), allMoves = inCheck || isBound;
+    bool ttHit = false;
+    TTSlot* tte = nullptr;
+    TTEntry ttd{};
+    if (P_QsTT) {
+        tte = TT.probe(p.tt_key(), ttHit, ttd);
+        if (ttHit && p.quiet < P_Rule40TTCut) {
+            const Value tv = value_from_tt(ttd.value, ply, p.quiet);
+            const Bound tb = Bound(ttd.genBound & 3);
+            if (tv != VALUE_NONE && (tb == BOUND_EXACT || (tb == BOUND_LOWER && tv >= beta) || (tb == BOUND_UPPER && tv <= alpha)))
+                return tv;
+        }
+    }
+    const Value oldAlpha = alpha;
+    Value bestValue = -VALUE_INFINITE, standPat = VALUE_NONE, rawStand = VALUE_NONE;
+    if (!allMoves) {
+#ifdef CHAOTIC_VERIFY_TTEVAL
+        if (ttHit && ttd.eval != VALUE_NONE && Value(ttd.eval) != eval_at(ply)) {
+            std::fprintf(stderr, "TT eval mismatch %d vs %d\n", int(ttd.eval), int(eval_at(ply)));
+            std::abort();
+        }
+#endif
+        rawStand = ttHit && ttd.eval != VALUE_NONE ? Value(ttd.eval) : eval_at(ply);
+        standPat = rule40(rawStand);
+        if (standPat >= beta) {
+            if (P_QsTT && !ttHit) TT.store(tte, p.tt_key(), value_to_tt(standPat, ply), BOUND_LOWER, 0, MOVE_NONE, rawStand);
+            return standPat;
+        }
+        if (standPat > alpha) alpha = standPat;
+        bestValue = standPat;
+    }
+    Move moves[MAX_MOVES];
+    int scores[MAX_MOVES];
+    const int n = allMoves ? p.filter_legal(moves, p.gen_moves(moves), isBound) : p.gen_captures(moves);
+    if (allMoves && n == 0) return mated_in(ply);
+    for (int i = 0; i < n; ++i) {
+        const int to = to_sq(moves[i]);
+        if (p.board[to]) scores[i] = (1 << 20) + victim_value(to) * 16 - piece_value(from_sq(moves[i])) / 16;
+        else scores[i] = history[us][from_sq(moves[i])][to];
+    }
+    for (int i = 0; i < n; ++i) {
+        int bi = i;
+        for (int j = i + 1; j < n; ++j)
+            if (scores[j] > scores[bi]) bi = j;
+        std::swap(moves[i], moves[bi]);
+        std::swap(scores[i], scores[bi]);
+        const Move m = moves[i];
+        const KingOdds odds = king_odds(m);
+        const Value gain = odds && !allMoves ? king_gain(odds, standPat) : VALUE_ZERO;
+        if (!allMoves && standPat + victim_value(to_sq(m)) + gain + P_DeltaMargin <= alpha) continue;
+        // The king is taken next (unless the capture takes the enemy's: child knows).
+        const bool loses = !p.takes_king(m) && !p.safe(m) && !p.may_end_game(m) && odds.win == 0.0;
+        if (!allMoves) {
+            if (loses) continue;
+            const int vv = victim_value(to_sq(m));
+            if (!p.is_dark_move(m)) TT.prefetch(p.tt_key_after(m));  // ahead of the exchange evaluation
+            const int av = piece_value(from_sq(m));
+            if (P_QsSee ? !see_ge(m, -P_QsSeeMargin - gain) : (av > vv + P_BadCapMargin && p.attacked(~us, to_sq(m)))) continue;
+            if (p.is_dark_move(m) && qply >= P_QsDarkPly) continue;
+        }
+        const Value v = p.takes_king(m) ? mate_in(ply + 1) : loses ? mated_in(ply + 2)
+                                        : child(m, alpha, beta, 0, ply, false, false, qply);
+        if (G.stop) return VALUE_ZERO;
+        if (v > bestValue) {
+            bestValue = v;
+            if (v >= beta) break;
+            if (v > alpha) alpha = v;
+        }
+    }
+    if (P_QsTT) {
+        const Bound b = bestValue >= beta ? BOUND_LOWER : bestValue > oldAlpha ? BOUND_EXACT : BOUND_UPPER;
+        TT.store(tte, p.tt_key(), value_to_tt(bestValue, ply), b, 0, MOVE_NONE, rawStand);
+    }
+    return bestValue;
+}
+
+Value Worker::search(Value alpha, Value beta, int depth, int ply, bool pvNode, bool cutNode) {
+    Position& p = pos;
+    const bool inCheck = p.checkHist.back() != 0;
+    if (inCheck && P_CheckExt && ply < (P_CheckExt == 1 ? 2 * rootDepth + 4 : rootDepth)) { ++depth; STAT(cext); }
+    if (depth <= 0) return qsearch(alpha, beta, ply, 0);
+    STAT(search);
+    if (pvNode) STAT(pv);
+    check_time();
+    if (G.stop) return VALUE_ZERO;
+    pvLen[ply] = 0;
+    const bool root = ply == 0;
+    if (ply > selDepth) selDepth = ply;
+    if (!root) {
+        if (Value over; game_over(ply, over)) return over;
+        if (ply >= MAX_PLY) return inCheck ? VALUE_DRAW : rule40(eval_at(ply));
+        alpha = std::max(mated_in(ply), alpha);
+        beta = std::min(mate_in(ply + 1), beta);
+        if (alpha >= beta) return alpha;
+    }
+    const Color us = p.stm;
+
+    bool ttHit;
+    TTEntry ttd{};
+    TTSlot* tte = TT.probe(p.tt_key(), ttHit, ttd);
+    const Value ttValue = ttHit ? value_from_tt(ttd.value, ply, p.quiet) : VALUE_NONE;
+    const Bound ttBound = ttHit ? Bound(ttd.genBound & 3) : BOUND_NONE;
+    Move ttMove = ttHit ? Move(ttd.move) : MOVE_NONE;
+    if (root) {
+        const Move hint = pvIdx == 0 ? bestMove : rootHint;
+        if (hint != MOVE_NONE) ttMove = hint;
+    }
+    // A MultiPV line after the first searches a restricted root: its value is not the position's.
+    const bool partialRoot = root && pvIdx > 0;
+    // Near the 80-ply draw a stored value may come from a line whose clock ran differently (graph history
+    // interaction): from Rule40TTCut on, the entry only orders moves and refines the static eval.
+    if (!pvNode && ttHit && ttd.depth >= depth && ttValue != VALUE_NONE && p.quiet < P_Rule40TTCut &&
+        (ttBound == BOUND_EXACT || (ttBound == BOUND_LOWER && ttValue >= beta) ||
+         (ttBound == BOUND_UPPER && ttValue <= alpha))) {
+        STAT(ttcut);
+        return ttValue;
+    }
+
+    Value eval = VALUE_NONE, rawEval = VALUE_NONE;
+    staticEv[ply] = VALUE_NONE;
+    if (!inCheck) {
+#ifdef CHAOTIC_VERIFY_TTEVAL
+        if (ttHit && ttd.eval != VALUE_NONE && Value(ttd.eval) != eval_at(ply)) {
+            std::fprintf(stderr, "TT eval mismatch %d vs %d\n", int(ttd.eval), int(eval_at(ply)));
+            std::abort();
+        }
+#endif
+        rawEval = ttHit && ttd.eval != VALUE_NONE ? Value(ttd.eval) : eval_at(ply);
+        eval = rule40(rawEval);
+        staticEv[ply] = eval;
+        if (ttValue != VALUE_NONE && std::abs(ttValue) < VALUE_KNOWN_WIN &&
+            (ttBound & (ttValue > eval ? BOUND_LOWER : BOUND_UPPER)))
+            eval = ttValue;
+    }
+
+    const bool improving = P_Improving && !inCheck && ply >= 2 && staticEv[ply - 2] != VALUE_NONE &&
+                           staticEv[ply] > staticEv[ply - 2];
+    const bool isBound = p.bound();  // it must reveal or capture: standing still is not a choice
+    if (!pvNode && !inCheck && !isBound) {
+        if (depth <= P_RfpDepth && eval - P_RfpMargin * (depth - (improving ? 1 : 0)) >= beta && eval < VALUE_KNOWN_WIN) {
+            STAT(rfp);
+            return eval;
+        }
+        if (depth >= 2 && eval >= beta && ply > 0 && curMove[ply - 1] != MOVE_NULL && p.has_major(us) &&
+            p.ownQuiet[us] < OWN_QUIET_LIMIT - 1 && beta > -VALUE_KNOWN_WIN) {
+            const int R = P_NullBase + depth / P_NullDepthDiv + std::min((eval - beta) / P_NullDiv, 3);
+            STAT(nullTry);
+            StateInfo st;
+            if (useNN) {
+                dirty[ply + 1] = nnue::Dirty{};
+                accOk[ply + 1] = false;
+            }
+            p.do_null(st);
+            curMove[ply] = MOVE_NULL;
+            movedPc[ply] = -1;
+            bump();
+            const Value v = -search(-beta, -beta + 1, depth - R, ply + 1, false, !cutNode);
+            p.undo_null(st);
+            if (G.stop) return VALUE_ZERO;
+            if (v >= beta) { STAT(nullCut); return v >= VALUE_KNOWN_WIN ? beta : v; }
+        }
+    }
+    if (!root && ttMove == MOVE_NONE && depth >= 4) --depth;  // internal iterative reduction
+
+    Move moves[MAX_MOVES];
+    int scores[MAX_MOVES];
+    const int n = p.filter_legal(moves, p.gen_moves(moves), isBound);
+    if (n == 0) return mated_in(ply);  // no move loses
+    const Move prev = ply > 0 ? curMove[ply - 1] : MOVE_NONE;
+    const Move counter = prev && prev != MOVE_NULL ? counters[p.board[to_sq(prev)]][to_sq(prev)] : MOVE_NONE;
+    for (int i = 0; i < n; ++i) {
+        const Move m = moves[i];
+        const int to = to_sq(m);
+        if (m == ttMove) scores[i] = 1 << 30;
+        else if (p.takes_king(m)) scores[i] = 1 << 29;
+        else if (p.board[to]) {
+            const int vv = victim_value(to), av = piece_value(from_sq(m));
+            const KingOdds odds = king_odds(m);
+            const Value gain = odds ? king_gain(odds, eval != VALUE_NONE ? eval : VALUE_ZERO) : VALUE_ZERO;
+            const bool bad = P_SeeOrder ? !see_ge(m, -P_BadCapMargin - gain) : (av > vv + P_BadCapMargin && p.attacked(~us, to));
+            scores[i] = (bad ? -(1 << 20) : (1 << 28)) + (vv + gain) * 16 - av / 16 +
+                        (P_CapHist ? capHist[pidx16(p.board[from_sq(m)])][to][type_of(p.board[to])] / 8 : 0);
+        } else if (m == killers[ply][0]) scores[i] = 1 << 27;
+        else if (m == killers[ply][1]) scores[i] = (1 << 27) - 1;
+        else if (m == counter) scores[i] = 1 << 26;
+        else scores[i] = quiet_stat(us, m, pidx16(p.board[from_sq(m)]), ply);
+    }
+
+    Value bestValue = -VALUE_INFINITE;
+    Move best = MOVE_NONE;
+    int legalCount = 0, nq = 0, nc = 0;
+    STAT(loopNodes);
+    if (ttMove != MOVE_NONE) STAT(loopTT);
+    Move quiets[64], caps[32];
+    for (int i = 0; i < n; ++i) {
+        int bi = i;
+        for (int j = i + 1; j < n; ++j)
+            if (scores[j] > scores[bi]) bi = j;
+        std::swap(moves[i], moves[bi]);
+        std::swap(scores[i], scores[bi]);
+        const Move m = moves[i];
+        if (root && !G.rootMoves.empty() && std::find(G.rootMoves.begin(), G.rootMoves.end(), m) == G.rootMoves.end())
+            continue;
+        if (partialRoot && std::find(rootExcl.begin(), rootExcl.end(), m) != rootExcl.end()) continue;
+        // Taking the king, or leaving it to be taken, needs no search, unless the move itself ends the game by the
+        // rules of repetition or of the 80th quiet move.
+        const bool takesKing = p.takes_king(m), isSafe = p.safe(m);
+        const KingOdds odds = king_odds(m);  // an unsafe capture may still take the hidden enemy king: child knows
+        const bool known = takesKing || (!isSafe && !p.may_end_game(m) && odds.win == 0.0);
+        const bool deferOn = !known && P_SmpDefer && G.nThreads > 1 && depth >= P_SmpDefer;
+        const uint64_t bk = deferOn ? busy_key(p.tt_key(), m) : 0;
+        if (deferOn && legalCount > 0 && scores[i] != DEFER_SCORE &&
+            busy_slot(bk).load(std::memory_order_relaxed) == bk) {
+            scores[i] = DEFER_SCORE;  // another thread is on it: try the remaining moves first
+            --i;
+            continue;
+        }
+        if (deferOn) busy_slot(bk).store(bk, std::memory_order_relaxed);
+        if (!known) ++legalCount;
+        const bool capture = p.board[to_sq(m)] != NO_PIECE;
+        const bool dark = p.is_dark_move(m);
+        const bool givesCheck = !dark && p.gives_check(m);
+        if (!dark && isSafe) p.check_hint(m, givesCheck);  // do_move(m) below need not test for check again
+        const bool quiet = !capture;
+        const int hist = quiet ? quiet_stat(us, m, pidx16(p.board[from_sq(m)]), ply) : 0;
+
+        if (!known && !root && bestValue > VALUE_MATED_IN_MAX_PLY && !inCheck && quiet && !givesCheck && depth <= P_PruneDepth) {
+            const int lmp = P_LmpBase + depth * depth;
+            if (nq >= (P_Improving && !improving ? lmp / 2 + 1 : lmp)) { STAT(lmp); continue; }
+            if (eval + P_FutBase + P_FutMul * depth <= alpha && hist < 4000) { STAT(fut); continue; }
+        }
+        if (!known && !root && bestValue > VALUE_MATED_IN_MAX_PLY && !inCheck && !givesCheck && depth <= P_SeePruneDepth &&
+            (capture ? P_SeeCap && !see_ge(m, -P_SeeCap * depth - (odds ? king_gain(odds, eval) : VALUE_ZERO)) : P_SeeQuiet && !see_ge(m, -P_SeeQuiet * depth * depth)))
+            continue;
+        const int newDepth = depth - 1;
+        Value v;
+        if (known) {
+            v = takesKing ? mate_in(ply + 1) : mated_in(ply + 2);
+            pvLen[ply + 1] = 0;
+        } else if (legalCount == 1) {
+            v = child(m, alpha, beta, newDepth, ply, pvNode, false, -1);
+        } else {
+            int r = 0;
+            if (depth >= 3 && quiet && !inCheck && !givesCheck) {
+                r = lmrTable[std::min(depth, 63)][std::min(legalCount, 63)];
+                if (pvNode) r -= 1;
+                if (cutNode) r += 1;
+                if (P_Improving && !improving) r += 1;
+                if (m == killers[ply][0] || m == killers[ply][1] || m == counter) r -= 1;
+                r -= hist / P_HistDiv;
+                if (dark && P_DarkLmr != 100) r = r * P_DarkLmr / 100;
+                r = std::clamp(r, 0, newDepth - 1);
+            }
+            if (r > 0) STAT(lmr);
+            v = child(m, alpha, alpha + 1, newDepth - r, ply, false, true, -1);
+            if (v > alpha && r > 0 && !G.stop) { STAT(lmrRe); v = child(m, alpha, alpha + 1, newDepth, ply, false, !cutNode, -1); }
+            if (pvNode && v > alpha && v < beta && !G.stop) { STAT(pvsRe); v = child(m, alpha, beta, newDepth, ply, true, false, -1); }
+        }
+        if (deferOn) {
+            uint64_t expect = bk;
+            busy_slot(bk).compare_exchange_strong(expect, 0, std::memory_order_relaxed);
+        }
+        if (G.stop) return VALUE_ZERO;
+        if (dark) STAT(darkSearched); else if (capture) STAT(capSearched); else STAT(quietSearched);
+        if (!known && quiet && nq < 64) quiets[nq++] = m;
+        if (!known && capture && nc < 32) caps[nc++] = m;
+        if (v > bestValue) {
+            bestValue = v;
+            if (v > alpha) {
+                best = m;
+                if (pvNode) {
+                    pv[ply][0] = m;
+                    int len = 1;
+                    if (!dark)
+                        for (int k = 0; k < pvLen[ply + 1]; ++k) pv[ply][len++] = pv[ply + 1][k];
+                    pvLen[ply] = len;
+                }
+                if (root) { iterBest = m; iterScore = v; }
+                if (v >= beta) {
+                    STAT(fh);
+                    if (legalCount == 1) STAT(fh1);
+                    STATN(fhMoves, legalCount);
+#ifdef CHAOTIC_STATS
+                    {
+                        const int sc = scores[i];
+                        const int cat = m == ttMove ? 0 : sc >= (1 << 27) + 2 ? 1 : sc >= (1 << 26) ? 2 : sc < -(1 << 19) ? 3 : dark ? 5 : 4;
+                        ++g_st.fhCat[cat];
+                        if (ttMove != MOVE_NONE) { ++g_st.fhTT; if (legalCount == 1) ++g_st.fh1TT; }
+                    }
+#endif
+                    break;
+                }
+                alpha = v;
+            }
+        }
+    }
+    if (bestValue == -VALUE_INFINITE) return mated_in(ply);  // a root without a move left to search
+#ifdef CHAOTIC_STATS
+    if (best == MOVE_NONE) { STAT(failLow); STATN(failLowMoves, legalCount); }
+#endif
+
+    if (best != MOVE_NONE && bestValue >= beta) {
+        const int bonus = std::min(depth * depth * 8, 1600);
+        if (p.board[to_sq(best)] == NO_PIECE) {
+            update_quiet(us, best, pidx16(p.board[from_sq(best)]), ply, bonus);
+            for (int k = 0; k < nq; ++k)
+                if (quiets[k] != best) update_quiet(us, quiets[k], pidx16(p.board[from_sq(quiets[k])]), ply, -bonus);
+            if (killers[ply][0] != best) { killers[ply][1] = killers[ply][0]; killers[ply][0] = best; }
+            if (prev && prev != MOVE_NULL) counters[p.board[to_sq(prev)]][to_sq(prev)] = best;
+        } else if (P_CapHist) {
+            gravity(capHist[pidx16(p.board[from_sq(best)])][to_sq(best)][type_of(p.board[to_sq(best)])], bonus);
+        }
+        if (P_CapHist)
+            for (int k = 0; k < nc; ++k)
+                if (caps[k] != best) gravity(capHist[pidx16(p.board[from_sq(caps[k])])][to_sq(caps[k])][type_of(p.board[to_sq(caps[k])])], -bonus);
+    }
+    const Bound b = bestValue >= beta ? BOUND_LOWER : (pvNode && best != MOVE_NONE ? BOUND_EXACT : BOUND_UPPER);
+    if (!partialRoot) TT.store(tte, p.tt_key(), value_to_tt(bestValue, ply), b, depth, best, rawEval);
+    return bestValue;
+}
+
+void Worker::report_line(int depth, int multiPv, int seldepth, Value v, const std::vector<Move>& line, Bound bound) {
+    if (!info || !*info) return;
+    const int64_t ms = std::max<int64_t>(1, elapsed());
+    const uint64_t nn = total_nodes();
+    std::string s = "info depth " + std::to_string(depth) + " seldepth " + std::to_string(seldepth) +
+                    " multipv " + std::to_string(multiPv) + " score " + score_str(v);
+    if (bound == BOUND_LOWER) s += " lowerbound";
+    if (bound == BOUND_UPPER) s += " upperbound";
+    s += " nodes " + std::to_string(nn) + " nps " + std::to_string(nn * 1000 / uint64_t(ms)) +
+         " hashfull " + std::to_string(TT.hashfull()) + " time " + std::to_string(ms) + " pv";
+    for (Move m : line) s += " " + move_str(m);
+    (*info)(s);
+}
+
+void Worker::report(int depth, Value v, Bound bound) { report_line(depth, 1, selDepth, v, bestPv, bound); }
+
+void Worker::iterate() {
+    useNN = nnue::loaded();
+    if (useNN) {
+        nnue::set_flush_denormals();
+        nnue::refresh(pos, acc[0]);
+        accOk[0] = true;
+    }
+    Value prevScore = 0;
+    Move lastBest = MOVE_NONE;  // time management (main thread)
+    double instab = 0;
+    bestMove = MOVE_NONE;
+    bestScore = -VALUE_INFINITE;
+    completedDepth = 0;
+    bestPv.clear();
+    lines.clear();
+    rootExcl.clear();
+    pvIdx = 0;
+    int bestSelDepth = 0;  // seldepth of bestPv's iteration (reprinted after a stop)
+    int prevDepth = 0;     // last iteration whose every line completed
+    const int mpv = std::max(1, G.multiPV);
+    for (int d = 1; d < MAX_PLY - 8; ++d) {
+        if (G.depthLimit && d > G.depthLimit) break;
+        if (id > 0 && d > 2) {  // helper depth diversity
+            static constexpr int SkipSize[20] = {1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4};
+            static constexpr int SkipPhase[20] = {0, 1, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 6, 7};
+            const int i = (id - 1) % 20;
+            if (P_SmpSkip == 1 && (d + id) % 3 == 0) continue;
+            if (P_SmpSkip == 2 && ((d + SkipPhase[i]) / SkipSize[i]) % 2) continue;
+        }
+        rootDepth = d;
+        rootExcl.clear();
+        std::vector<RootLine> cur;
+        Value v = 0;
+        Move line0Move = MOVE_NONE;  // best move of line 1 before the lines are sorted (time management)
+        bool stopped = false;
+        // After a stop: the line being searched, when one of its root moves completed above alpha.
+        RootLine partial;
+        Bound partialBound = BOUND_EXACT;
+        bool havePartial = false;
+        for (pvIdx = 0; pvIdx < mpv; ++pvIdx) {
+            selDepth = 0;
+            Value delta = P_AspDelta;
+            Value alpha = -VALUE_INFINITE, beta = VALUE_INFINITE;
+            const Value center = pvIdx == 0 ? prevScore : pvIdx < int(lines.size()) ? lines[pvIdx].score : VALUE_NONE;
+            if (d >= 4 && center != VALUE_NONE && std::abs(center) < VALUE_KNOWN_WIN) {
+                alpha = std::max(center - delta, -VALUE_INFINITE);
+                beta = std::min(center + delta, VALUE_INFINITE);
+            }
+            rootHint = MOVE_NONE;
+            if (pvIdx > 0)
+                for (const RootLine& ln : lines)
+                    if (std::find(rootExcl.begin(), rootExcl.end(), ln.move) == rootExcl.end()) {
+                        rootHint = ln.move;
+                        break;
+                    }
+            Value lineV = 0;
+            iterBest = MOVE_NONE;
+            iterScore = -VALUE_INFINITE;
+            while (true) {
+                lineV = search(alpha, beta, d, 0, true, false);
+                if (G.stop) break;
+                // A result at an infinite bound cannot be improved by widening: take it as the value.
+                if ((lineV <= alpha && alpha <= -VALUE_INFINITE) || (lineV >= beta && beta >= VALUE_INFINITE)) break;
+                if (lineV <= alpha) {
+                    beta = (alpha + beta) / 2;
+                    alpha = std::max(lineV - delta, -VALUE_INFINITE);
+                } else if (lineV >= beta) {
+                    beta = std::min(lineV + delta, VALUE_INFINITE);
+                    if (pvLen[0] > 0) {
+                        if (pvIdx == 0) {
+                            bestMove = pv[0][0];
+                            bestPv.assign(pv[0], pv[0] + pvLen[0]);
+                        } else
+                            rootHint = pv[0][0];
+                    }
+                } else
+                    break;
+                delta += delta / 2 + 5;
+                if (id == 0 && mpv == 1 && elapsed() > 1000) report(d, lineV, lineV <= alpha ? BOUND_UPPER : BOUND_LOWER);
+            }
+            if (G.stop) {
+                const bool improved = iterBest != MOVE_NONE && pvLen[0] > 0 && pv[0][0] == iterBest;
+                if (improved) {
+                    partial = {iterBest, iterScore, selDepth, std::vector<Move>(pv[0], pv[0] + pvLen[0])};
+                    partialBound = iterScore >= beta ? BOUND_LOWER : BOUND_EXACT;
+                }
+                if (pvIdx == 0) {
+                    havePartial = improved && iterScore >= bestScore;
+                    if (havePartial) {
+                        bestMove = iterBest;
+                        bestPv = partial.pv;
+                    }
+                } else {
+                    // An aborted line's loss score is not trusted, and an aborted line does not
+                    // overtake a previous line that is a proven loss.
+                    havePartial = improved && iterScore > VALUE_MATED_IN_MAX_PLY &&
+                                  !(cur.back().score <= VALUE_MATED_IN_MAX_PLY && iterScore > cur.back().score);
+                }
+                stopped = true;
+                break;
+            }
+            if (pvIdx == 0) {
+                v = lineV;
+                prevScore = v;
+                completedDepth = d;
+                bestScore = v;
+                if (pvLen[0] > 0) {
+                    bestMove = pv[0][0];
+                    bestPv.assign(pv[0], pv[0] + pvLen[0]);
+                }
+                line0Move = bestMove;
+                bestSelDepth = selDepth;
+            }
+            if (mpv == 1 || pvLen[0] == 0) break;
+            cur.push_back({pv[0][0], lineV, selDepth, std::vector<Move>(pv[0], pv[0] + pvLen[0])});
+            rootExcl.push_back(pv[0][0]);
+        }
+        pvIdx = 0;
+        if (stopped) {
+            // A stopped search prints every line: those searched in this iteration (the aborted
+            // one with its bound) at this depth, the others with the last complete iteration's score and PV.
+            std::vector<std::pair<RootLine, Bound>> now;
+            for (const RootLine& ln : cur) now.push_back({ln, BOUND_EXACT});
+            if (havePartial) now.push_back({partial, partialBound});
+            if (!cur.empty()) {  // stopped after line 1: the move is the best of the lines searched so far
+                std::stable_sort(now.begin(), now.end(),
+                                 [](const auto& a, const auto& b) { return a.first.score > b.first.score; });
+                bestMove = now[0].first.move;
+                bestScore = now[0].first.score;
+                bestPv = now[0].first.pv;
+            }
+            if (id == 0) {
+                std::vector<RootLine> prev = lines;
+                if (mpv == 1 && bestMove != MOVE_NONE) prev.assign(1, {bestMove, bestScore, bestSelDepth, bestPv});
+                int k = 0;
+                for (const auto& [ln, b] : now)
+                    if (k < mpv) report_line(d, ++k, ln.selDepth, ln.score, ln.pv, b);
+                if (prevDepth > 0)
+                    for (const RootLine& ln : prev) {
+                        if (k >= mpv) break;
+                        if (std::any_of(now.begin(), now.end(), [&](const auto& x) { return x.first.move == ln.move; }))
+                            continue;
+                        report_line(prevDepth, ++k, ln.selDepth, ln.score, ln.pv, BOUND_EXACT);
+                    }
+            }
+            break;
+        }
+        if (!cur.empty()) {
+            std::stable_sort(cur.begin(), cur.end(), [](const RootLine& a, const RootLine& b) { return a.score > b.score; });
+            lines = cur;
+            if (cur[0].move != bestMove) {
+                bestMove = cur[0].move;
+                bestScore = cur[0].score;
+                bestPv = cur[0].pv;
+                bestSelDepth = cur[0].selDepth;
+            }
+        }
+        prevDepth = d;
+        if (id == 0) {
+            if (cur.empty())
+                report(d, v, BOUND_EXACT);
+            else
+                for (std::size_t i = 0; i < cur.size(); ++i)
+                    report_line(d, int(i) + 1, cur[i].selDepth, cur[i].score, cur[i].pv, BOUND_EXACT);
+            // Time management follows line 1 only (best move changes count at pvIdx 0).
+            instab = instab * 0.5 + (d > 1 && line0Move != lastBest ? 1.0 : 0.0);
+            lastBest = line0Move;
+            if (G.mateLimit && std::abs(v) >= VALUE_MATE_IN_MAX_PLY &&
+                (v > 0 ? (VALUE_MATE - v + 1) / 2 : (VALUE_MATE + v) / 2) <= G.mateLimit)
+                break;  // go mate N: a mate within N moves is found
+            if (G.timed && !G.pondering.load(std::memory_order_relaxed)) {
+                double soft = double(G.optimumMs) * (G.clockMode ? P_TmSoft : 55) / 100;
+                if (G.clockMode && P_TmStab)
+                    soft *= std::clamp(1.0 + P_TmStab / 100.0 * (instab - 0.5), 0.5, 2.5);
+                if (elapsed() >= int64_t(soft)) break;
+            }
+            if (std::abs(v) >= VALUE_MATE_IN_MAX_PLY && d >= 2 * (VALUE_MATE - std::abs(v)) + 4) {
+                if (G.timed && !G.pondering.load(std::memory_order_relaxed)) break;
+            }
+        }
+    }
+}
+
+// Every face-down piece turns out to be its own side's piece of its start square; taking a king ends the path; the
+// 10-move limit is ignored (docs/engine.md).
+uint64_t perft_rec(Position& pos, int depth) {
+    Move moves[MAX_MOVES];
+    const int n = pos.gen_moves(moves);
+    if (depth <= 1) return uint64_t(n);
+    uint64_t total = 0;
+    for (int i = 0; i < n; ++i) {
+        Move m = moves[i];
+        if (pos.board[to_sq(m)] && pos.role(to_sq(m)) == KING) continue;
+        if (pos.is_dark_move(m)) m = make_move(from_sq(m), to_sq(m), make_piece(pos.stm, pos.role(from_sq(m))));
+        StateInfo st;
+        pos.do_move(m, st);
+        total += perft_rec(pos, depth - 1);
+        pos.undo_move(m, st);
+    }
+    return total;
+}
+
+double perft_chance_rec(Position& pos, int depth, uint64_t& leaves) {
+    if (depth <= 0) { ++leaves; return 1.0; }
+    Move moves[MAX_MOVES];
+    const int n = pos.gen_legal(moves);
+    double mass = 0.0;
+    auto after = [&](Move m) {
+        StateInfo st;
+        pos.do_move(m, st);
+        const double v = perft_chance_rec(pos, depth - 1, leaves);
+        pos.undo_move(m, st);
+        return v;
+    };
+    for (int i = 0; i < n; ++i) {
+        const Move m = moves[i];
+        if (depth > 1 && pos.takes_king(m)) continue;
+        // A face-down piece taken is a king, which ends the game, or not.
+        const double open = depth > 1 && pos.takes_dark(m) ? 1.0 - double(pos.hidden_kings()) / pos.dark_total() : 1.0;
+        if (open <= 0.0) continue;
+        if (depth == 1 && pos.takes_dark(m) && pos.dark_total() == pos.hidden_kings()) { ++leaves; mass += 1.0; continue; }
+        if (!pos.is_dark_move(m)) { mass += open * after(m); continue; }
+        const Outcomes oc(pos, m);
+        for (int o = 0; o < oc.n; ++o) mass += open * oc.cnt[o] / oc.total * after(make_move(from_sq(m), to_sq(m), oc.pc[o]));
+    }
+    return mass;
+}
+
+}  // namespace
+
+std::vector<Param>& params() {
+    static std::vector<Param> p = {
+        {"ChanceK", &P_ChanceK, 100, 1000}, {"RfpMargin", &P_RfpMargin, 30, 300}, {"RfpDepth", &P_RfpDepth, 1, 12},
+        {"NullBase", &P_NullBase, 1, 6}, {"NullDiv", &P_NullDiv, 50, 800}, {"FutBase", &P_FutBase, 0, 400},
+        {"FutMul", &P_FutMul, 30, 400}, {"LmpBase", &P_LmpBase, 1, 12}, {"LmrBase", &P_LmrBase, 0, 200},
+        {"LmrDiv", &P_LmrDiv, 100, 500}, {"AspDelta", &P_AspDelta, 5, 200}, {"QsDarkPly", &P_QsDarkPly, 0, 16},
+        {"HistDiv", &P_HistDiv, 1000, 32000}, {"DeltaMargin", &P_DeltaMargin, 0, 1000},
+        {"BadCapMargin", &P_BadCapMargin, -200, 400}, {"ChanceMode", &P_ChanceMode, 0, 1},
+        {"MaxChanceLayers", &P_MaxChanceLayers, 0, 12}, {"ContHist", &P_ContHist, 0, 1},
+        {"ChanceTail", &P_ChanceTail, 0, 2}, {"DarkLmr", &P_DarkLmr, 0, 200},
+        {"ChanceXDepth", &P_ChanceXDepth, 0, 40}, {"TmMtg", &P_TmMtg, 5, 80}, {"TmInc", &P_TmInc, 0, 100},
+        {"TmSoft", &P_TmSoft, 10, 300}, {"TmStab", &P_TmStab, 0, 300}, {"NodesTime", &P_NodesTime, 0, 100000},
+        {"ChancePvW", &P_ChancePvW, 0, 30000}, {"ChanceMix", &P_ChanceMix, 0, 30},
+        {"ChanceMixMin", &P_ChanceMixMin, 1, 30}, {"ChanceMixProbe", &P_ChanceMixProbe, 0, 1},
+        {"ChanceNW", &P_ChanceNW, 0, 1}, {"ChanceFut", &P_ChanceFut, 0, 1},
+        {"ChanceFutPre", &P_ChanceFutPre, -1000, 300}, {"ChanceMixRho0", &P_ChanceMixRho0, 0, 100},
+        {"ChanceMixTT", &P_ChanceMixTT, 0, 1}, {"ChanceMixTop", &P_ChanceMixTop, 1, NUM_OUTCOMES},
+        {"NullDepthDiv", &P_NullDepthDiv, 2, 8},
+        {"SmpVote", &P_SmpVote, 0, 1}, {"SmpDefer", &P_SmpDefer, 0, 30}, {"SmpSkip", &P_SmpSkip, 0, 2},
+        {"PruneDepth", &P_PruneDepth, 0, 12}, {"CapHist", &P_CapHist, 0, 1}, {"Improving", &P_Improving, 0, 1},
+        {"QsTT", &P_QsTT, 0, 1}, {"QsBoundPly", &P_QsBoundPly, 0, 32}, {"CheckExt", &P_CheckExt, 0, 2},
+        {"QsSee", &P_QsSee, 0, 1}, {"QsSeeMargin", &P_QsSeeMargin, -500, 500}, {"SeeOrder", &P_SeeOrder, 0, 1},
+        {"SeeCap", &P_SeeCap, 0, 1000}, {"SeeQuiet", &P_SeeQuiet, 0, 500}, {"SeePruneDepth", &P_SeePruneDepth, 1, 12},
+        {"Rule40Div", &P_Rule40Div, 0, 2000},
+        {"Rule40TTCut", &P_Rule40TTCut, 0, 80}, {"Rule40Mate", &P_Rule40Mate, 0, 1},
+        {"ChanceMate", &P_ChanceMate, 0, 1}, {"DarkValue", &g_darkValue, 0, 1000}, {"ChaseRule", &g_chaseRule, 0, 1}, {"TTWays", &g_ttWays, 1, 4},
+        {"EvRook", &g_evalWeights.rook, 0, 2000}, {"EvCannon", &g_evalWeights.cannon, 0, 1000},
+        {"EvHorse", &g_evalWeights.horse, 0, 1000}, {"EvAdvisor", &g_evalWeights.advisor, 0, 600},
+        {"EvElephant", &g_evalWeights.elephant, 0, 600}, {"EvSoldier", &g_evalWeights.soldier, 0, 400},
+        {"EvRookMob", &g_evalWeights.rookMobility, 0, 30}, {"EvCannonMob", &g_evalWeights.cannonMobility, 0, 30},
+        {"EvRookFile", &g_evalWeights.rookKingFile, 0, 200}, {"EvCannonFile", &g_evalWeights.cannonKingFile, 0, 200},
+        {"EvHorseCentre", &g_evalWeights.horseCentre, 0, 40}, {"EvHorseMiddle", &g_evalWeights.horseMiddle, 0, 100},
+        {"EvSoldierCrossed", &g_evalWeights.soldierCrossed, 0, 400},
+        {"EvSoldierRank", &g_evalWeights.soldierRank, 0, 60},
+        {"EvSoldierCentre", &g_evalWeights.soldierCentre, 0, 40}, {"EvGuard", &g_evalWeights.guard, 0, 200},
+        {"EvDark", &g_evalWeights.dark, 0, 400}, {"EvDarkMean", &g_evalWeights.darkMean, -100, 200},
+        {"EvKingHidden", &g_evalWeights.kingHidden, -300, 300}, {"EvKingScarce", &g_evalWeights.kingScarce, -100, 100},
+        {"EvTempo", &g_evalWeights.tempo, 0, 100},
+    };
+    return p;
+}
+
+struct Searcher::Impl {
+    Shared G;
+    TranspositionTable TT;
+    std::vector<std::unique_ptr<Worker>> workers;
+};
+
+Searcher::Searcher(int threads, std::size_t hashMb) : impl_(std::make_unique<Impl>()) {
+    search::init();
+    impl_->TT.resize(hashMb);
+    set_threads(threads);
+}
+
+Searcher::~Searcher() = default;
+
+void Searcher::set_threads(int n) {
+    n = std::clamp(n, 1, 256);
+    impl_->workers.clear();
+    for (int i = 0; i < n; ++i) {
+        impl_->workers.push_back(std::make_unique<Worker>(impl_->G, impl_->TT, impl_->workers));
+        impl_->workers.back()->id = i;
+        impl_->workers.back()->clear();
+    }
+}
+
+int Searcher::threads() const { return int(impl_->workers.size()); }
+std::size_t Searcher::resize_hash(std::size_t mb) { return impl_->TT.resize(mb); }
+
+void Searcher::clear() {
+    for (auto& w : impl_->workers) w->clear();
+    impl_->TT.clear();
+}
+
+void Searcher::stop() { impl_->G.stop = true; }
+void Searcher::prepare(bool pondering) {
+    Shared& G = impl_->G;
+    std::lock_guard<std::mutex> lock(G.ponderMutex);
+    G.stop = false;
+    G.pondering = false;
+    G.ponderArmed = pondering;
+    G.ponderHitPending = false;
+    G.ponderOffsetMs = 0;
+}
+void Searcher::ponderhit() {
+    Shared& G = impl_->G;
+    std::lock_guard<std::mutex> lock(G.ponderMutex);
+    if (G.pondering.load()) {  // the search is running: its clock starts here
+        G.ponderOffsetMs.store(G.raw_elapsed());
+        G.pondering.store(false);
+    } else if (G.ponderArmed.exchange(false))  // go() has not started yet: it will start as an ordinary search
+        G.ponderHitPending.store(true);
+}
+
+SearchResult Searcher::go(const Position& root, const Limits& limits, const std::function<void(const std::string&)>& info,
+                          bool resetStop) {
+    Shared& G = impl_->G;
+    auto& workers = impl_->workers;
+    {
+        std::lock_guard<std::mutex> lock(G.ponderMutex);
+        G.start = Clock::now();
+        G.ponderOffsetMs = 0;
+        G.ponderArmed = false;
+        G.pondering = limits.ponder && !G.ponderHitPending.exchange(false);
+    }
+    if (resetStop) G.stop = false;
+    G.depthLimit = limits.depth;
+    G.mateLimit = limits.mate;
+    if (!G.depthLimit && limits.mate > 0) G.depthLimit = 2 * std::min(limits.mate, (MAX_PLY - 8) / 2);
+    G.nodeLimit = limits.nodes;
+    G.timed = false;
+    G.clockMode = false;
+    const Color us = root.stm;
+    const int overhead = 30;
+    if (limits.movetime > 0) {
+        G.timed = true;
+        G.optimumMs = G.maximumMs = std::max(1, limits.movetime - std::min(10, limits.movetime / 10));
+        G.optimumMs = G.maximumMs * 2;  // use the whole budget; iterations stop at maximum
+    } else if (limits.time[us] > 0 && !limits.infinite) {
+        G.timed = true;
+        G.clockMode = true;
+        const int64_t t = limits.time[us], inc = limits.inc[us];
+        const int mtg = limits.movestogo > 0 ? std::min(limits.movestogo, 40) : P_TmMtg;
+        G.optimumMs = t / mtg + inc * P_TmInc / 100;
+        G.maximumMs = std::min<int64_t>(t * 2 / 5, G.optimumMs * 4);
+        G.optimumMs = std::min(G.optimumMs, t - overhead);
+        G.maximumMs = std::max<int64_t>(1, std::min(G.maximumMs, t - overhead));
+        G.optimumMs = std::max<int64_t>(1, std::min(G.optimumMs, G.maximumMs));
+    }
+    impl_->TT.new_search();
+    G.nThreads = int(workers.size());
+    G.rootMoves = limits.searchMoves;
+    for (auto& w : workers) {
+        w->pos = root;
+        w->nodes = 0;
+        w->calls = 0;
+        w->chanceLayers = 0;
+        w->maxLayers = P_MaxChanceLayers;
+        w->info = nullptr;
+        const double k = P_ChanceK;
+        w->set_eK(k);
+        w->eMin = 1.0 / (1.0 + std::exp(double(SAT) / k));
+        w->eMax = 1.0 / (1.0 + std::exp(-double(SAT) / k));
+    }
+    workers[0]->info = &info;
+
+    Move legal[MAX_MOVES];
+    const int nLegal = root.gen_legal(legal);
+    SearchResult res;
+    if (nLegal == 0 || root.game_over()) return res;  // the game is over
+    int nRoot = nLegal;
+    if (!G.rootMoves.empty()) {
+        nRoot = 0;
+        for (int i = 0; i < nLegal; ++i)
+            if (std::find(G.rootMoves.begin(), G.rootMoves.end(), legal[i]) != G.rootMoves.end()) ++nRoot;
+    }
+    G.multiPV = std::clamp(limits.multiPV, 1, std::max(1, nRoot));
+
+    std::vector<std::thread> helpers;
+    for (std::size_t i = 1; i < workers.size(); ++i) helpers.emplace_back([&workers, i] { workers[i]->iterate(); });
+    workers[0]->iterate();
+    // UCI: a search that is pondering or infinite answers only after ponderhit or stop, even if it has run out
+    // of depth; the helpers keep searching meanwhile.
+    while ((G.pondering.load() || limits.infinite) && !G.stop.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    G.stop = true;
+    for (auto& t : helpers) t.join();
+
+    const Worker* chosen = workers[0].get();
+    if (P_SmpVote && workers.size() > 1 && G.multiPV == 1) {  // MultiPV keeps the main thread's lines
+        // Each finished thread votes for its move with weight (score - worst + 14) * depth.
+        Value minScore = VALUE_INFINITE;
+        for (auto& w : workers)
+            if (w->completedDepth > 0 && w->bestMove != MOVE_NONE) minScore = std::min(minScore, w->bestScore);
+        auto votes = [&](Move mv) {
+            int64_t v = 0;
+            for (auto& w : workers)
+                if (w->completedDepth > 0 && w->bestMove == mv) v += int64_t(w->bestScore - minScore + 14) * w->completedDepth;
+            return v;
+        };
+        if (chosen->completedDepth > 0 && chosen->bestMove != MOVE_NONE) {
+            int64_t bestVotes = votes(chosen->bestMove);
+            for (auto& w : workers) {
+                if (w->completedDepth == 0 || w->bestMove == MOVE_NONE || w->bestMove == chosen->bestMove) continue;
+                const int64_t v = votes(w->bestMove);
+                if (v > bestVotes) { bestVotes = v; chosen = w.get(); }
+            }
+        }
+    }
+    const Worker& m = *chosen;
+    res.best = m.bestMove != MOVE_NONE ? m.bestMove : legal[0];
+    res.score = m.bestScore;
+    res.depth = workers[0]->completedDepth;
+    res.nodes = m.total_nodes();
+    res.timeMs = int(workers[0]->elapsed());
+    if (P_NodesTime) info("info string vtime " + std::to_string(res.timeMs) + " nodes " + std::to_string(res.nodes));
+    res.pv = m.bestPv;
+    if (res.pv.empty() || res.pv[0] != res.best) res.pv.assign(1, res.best);
+#ifdef CHAOTIC_STATS
+    {
+        const Stats& t = g_st;
+        char buf[1024];
+        std::snprintf(buf, sizeof buf,
+                      "info string stats search %llu pv %llu qs %llu ttcut %llu rfp %llu null %llu/%llu cext %llu chance %llu "
+                      "outcomes %llu lmr %llu re %llu pvsRe %llu fh %llu fh1 %llu fhMoves %llu failLow %llu flMoves %llu "
+                      "lmp %llu fut %llu searched q/c/d %llu/%llu/%llu",
+                      (unsigned long long)t.search, (unsigned long long)t.pv, (unsigned long long)t.qs, (unsigned long long)t.ttcut,
+                      (unsigned long long)t.rfp, (unsigned long long)t.nullCut, (unsigned long long)t.nullTry,
+                      (unsigned long long)t.cext, (unsigned long long)t.chance, (unsigned long long)t.outcomes,
+                      (unsigned long long)t.lmr, (unsigned long long)t.lmrRe, (unsigned long long)t.pvsRe, (unsigned long long)t.fh,
+                      (unsigned long long)t.fh1, (unsigned long long)t.fhMoves, (unsigned long long)t.failLow,
+                      (unsigned long long)t.failLowMoves, (unsigned long long)t.lmp, (unsigned long long)t.fut,
+                      (unsigned long long)t.quietSearched, (unsigned long long)t.capSearched, (unsigned long long)t.darkSearched);
+        if (info) info(buf);
+        std::snprintf(buf, sizeof buf, "info string stats2 loop %llu withTT %llu fhTT %llu fh1TT %llu fhCat tt/cap/kc/bad/quiet/dark %llu/%llu/%llu/%llu/%llu/%llu",
+                      (unsigned long long)t.loopNodes, (unsigned long long)t.loopTT, (unsigned long long)t.fhTT, (unsigned long long)t.fh1TT,
+                      (unsigned long long)t.fhCat[0], (unsigned long long)t.fhCat[1], (unsigned long long)t.fhCat[2],
+                      (unsigned long long)t.fhCat[3], (unsigned long long)t.fhCat[4], (unsigned long long)t.fhCat[5]);
+        if (info) info(buf);
+        std::snprintf(buf, sizeof buf, "info string stats3 chance calls:probeNodes+deepNodes mix %llu:%llu+%llu probeMode %llu:%llu",
+                      (unsigned long long)t.mixCalls, (unsigned long long)t.mixProbeN, (unsigned long long)t.mixDeepN,
+                      (unsigned long long)t.probeCalls, (unsigned long long)t.probeN);
+        if (info) info(buf);
+        {
+            std::string o = "info string stats4 mix non-PV calls:probe+deep  q-probes low/in/high";
+            for (int k = 0; k < 6; ++k) {
+                if (k == 3) o += "  searched probes low/in/high";
+                o += " " + std::to_string(t.mixK[k][0]) + ":" + std::to_string(t.mixK[k][1]) + "+" + std::to_string(t.mixK[k][2]);
+            }
+            if (info) info(o);
+        }
+        g_st = Stats{};
+    }
+#endif
+    return res;
+}
+
+int Searcher::hashfull() const { return impl_->TT.hashfull(); }
+
+namespace search {
+
+void init() {
+    init_tables();
+    BB::init();
+    for (int d = 0; d < 64; ++d)
+        for (int m = 0; m < 64; ++m)
+            lmrTable[d][m] = d && m ? int(P_LmrBase / 100.0 + std::log(d) * std::log(m) / (P_LmrDiv / 100.0)) : 0;
+}
+
+uint64_t perft(const Position& pos, int depth) {
+    if (depth <= 0) return 1;
+    Position p = pos;  // the urn holds exactly what the face-down pieces will turn out to be
+    std::memset(p.urn, 0, sizeof p.urn);
+    for (int s = 0; s < NUM_SQ; ++s)
+        if (type_of(p.board[s]) == DARK) ++p.urn[color_of(p.board[s])][type_slot(p.role(s))];
+    p.urnTotal = int8_t(p.darkCount[RED] + p.darkCount[BLACK]);
+    p.urnMean = int16_t(p.compute_urn_mean());
+    p.key = p.keyHist.back() = p.compute_key();
+    return perft_rec(p, depth);
+}
+
+// Static exchange evaluation on to_sq(m): does the side to move net at least `threshold` from the capture
+// sequence there? A face-down piece counts DarkValue, against the side to move when it takes its own.
+bool see_ge(const Position& p, Move m, int threshold) {
+    const int from = from_sq(m), to = to_sq(m);
+    const int darkV = g_darkValue;
+    auto val = [&](Piece q) { return !q ? 0 : type_of(q) == DARK ? darkV : PieceValue[type_of(q)]; };
+    const Piece victim = p.board[to];
+    int swap = (victim && color_of(victim) == p.stm ? -val(victim) : val(victim)) - threshold;
+    if (swap < 0) return false;
+    swap = val(p.board[from]) - swap;
+    if (swap <= 0) return true;
+    // The occupancy after the capture: from empty, to occupied (from then on pieces only leave their squares).
+    Bitboard occ = (p.occBB & ~sq_bb(from)) | sq_bb(to);
+    Color side = p.stm;
+    bool res = true;
+    while (true) {
+        side = ~side;
+        int av;
+        const int a = least_attacker(p, occ, side, to, darkV, &av);
+        if (a < 0) break;
+        res = !res;
+        if (type_of(p.board[a]) == KING) {  // the king may only take an undefended piece
+            int dv;
+            return least_attacker(p, occ, ~side, to, darkV, &dv) >= 0 ? !res : res;  // the king still on a
+        }
+        swap = av - swap;
+        if (swap < int(res)) break;
+        occ &= ~sq_bb(a);
+    }
+    return res;
+}
+
+int see_value(const Position& p, Move m) {
+    int lo = -4000, hi = 4000;  // largest threshold that still holds
+    while (lo < hi) {
+        const int mid = lo + (hi - lo + 1) / 2;
+        if (see_ge(p, m, mid)) lo = mid;
+        else hi = mid - 1;
+    }
+    return lo;
+}
+
+double perft_chance(Position& pos, int depth, uint64_t& leaves) {
+    leaves = 0;
+    return perft_chance_rec(pos, depth, leaves);
+}
+
+}  // namespace search
+}  // namespace chaotic

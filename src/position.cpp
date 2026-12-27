@@ -1,0 +1,1074 @@
+/*
+  Chaotic, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+
+  Chaotic is free software: you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
+
+  Chaotic is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "position.h"
+#include "eval.h"
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cstdio>
+#include <cstdlib>
+#include <bitset>
+#include <cstring>
+#include <sstream>
+
+namespace chaotic {
+
+const char* START_FEN =
+    "xxxxxxxxx/9/1x5x1/x1x1x1x1x/9/9/X1X1X1X1X/1X5X1/9/XXXXXXXXX w R2A2C2P5N2B2K1r2a2c2p5n2b2k1 0 1 0 0 - -";
+
+namespace {
+PieceType type_from_char(char ch) {
+    switch (std::toupper(static_cast<unsigned char>(ch))) {
+    case 'K': return KING;
+    case 'R': return ROOK;
+    case 'N': case 'H': return HORSE;
+    case 'B': case 'E': return ELEPHANT;
+    case 'A': return ADVISOR;
+    case 'C': return CANNON;
+    case 'P': return SOLDIER;
+    case 'X': return DARK;
+    default: return NO_TYPE;
+    }
+}
+bool fail(std::string* error, const char* text) {
+    if (error) *error = text;
+    return false;
+}
+// A whole number of a fen within [lo, hi].
+bool read_number(const std::string& text, int lo, int hi, int& out) {
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
+    return ec == std::errc() && end == text.data() + text.size() && out >= lo && out <= hi;
+}
+}  // namespace
+
+char piece_char(Piece p) {
+    static const char* chars = ".KRNBACPX";
+    if (p == NO_PIECE) return '.';
+    const char c = chars[type_of(p)];
+    return color_of(p) == RED ? c : char(std::tolower(static_cast<unsigned char>(c)));
+}
+
+std::string move_str(Move m) {
+    if (m == MOVE_NONE) return "0000";
+    std::string s;
+    s += char('a' + file_of(from_sq(m)));
+    s += char('0' + rank_of(from_sq(m)));
+    s += char('a' + file_of(to_sq(m)));
+    s += char('0' + rank_of(to_sq(m)));
+    return s;
+}
+
+Move parse_move_coords(const std::string& s) {
+    if (s.size() < 4) return MOVE_NONE;
+    const int f1 = s[0] - 'a', r1 = s[1] - '0', f2 = s[2] - 'a', r2 = s[3] - '0';
+    if (f1 < 0 || f1 > 8 || f2 < 0 || f2 > 8 || r1 < 0 || r1 > 9 || r2 < 0 || r2 > 9) return MOVE_NONE;
+    return make_move(make_sq(f1, r1), make_sq(f2, r2));
+}
+
+void Position::add_piece(int s, Piece p) {
+    board[s] = p;
+    const Color c = color_of(p);
+    pidx[s] = pcount[c];
+    plist[c][pcount[c]++] = uint8_t(s);
+}
+
+void Position::remove_piece(int s) {
+    const Color c = color_of(board[s]);
+    const int i = pidx[s];
+    const int last = plist[c][--pcount[c]];
+    plist[c][i] = uint8_t(last);
+    pidx[last] = int8_t(i);
+    pidx[s] = -1;
+    board[s] = NO_PIECE;
+}
+
+void Position::move_piece(int from, int to) {
+    const Color c = color_of(board[from]);
+    const int i = pidx[from];
+    plist[c][i] = uint8_t(to);
+    pidx[to] = int8_t(i);
+    pidx[from] = -1;
+    board[to] = board[from];
+    board[from] = NO_PIECE;
+}
+
+uint64_t Position::compute_key() const {
+    uint64_t k = 0;
+    for (int s = 0; s < NUM_SQ; ++s)
+        if (board[s]) k ^= T.zPiece[board[s]][s];
+    if (stm == BLACK) k ^= T.zSide;
+    for (int c = 0; c < 2; ++c)
+        for (int sl = 0; sl < NUM_SLOTS; ++sl) k ^= T.zUrn[c][sl][urn[c][sl]];
+    for (int c = 0; c < 2; ++c)
+        if (kingHome[c] >= 0) k ^= T.zPalace[c][palace_corner(kingHome[c])];
+    return k;
+}
+
+int Position::compute_urn_mean() const {
+    const int others = urnTotal - hidden_kings();
+    if (others <= 0) return 0;
+    int sum = 0;
+    for (int sl = 0; sl < KING_SLOT; ++sl) sum += (urn[RED][sl] - urn[BLACK][sl]) * PieceValue[slot_type(sl)];
+    return sum / others;
+}
+
+void Position::compute_bitboards() {
+    occBB = byColorBB[0] = byColorBB[1] = darkBB = 0;
+    for (Bitboard& b : byRoleBB) b = 0;
+    for (int s = 0; s < NUM_SQ; ++s)
+        if (board[s]) bb_put(s, board[s]);
+}
+
+bool Position::bitboards_ok() const {
+    Position q = *this;
+    q.compute_bitboards();
+    if (q.occBB != occBB || q.darkBB != darkBB || q.byColorBB[0] != byColorBB[0] || q.byColorBB[1] != byColorBB[1]) return false;
+    for (int t = 0; t < 9; ++t)
+        if (q.byRoleBB[t] != byRoleBB[t]) return false;
+    return true;
+}
+
+bool Position::set_fen(const std::string& fen, std::string* error) {
+    init_tables();
+    BB::init();
+    occBB = byColorBB[0] = byColorBB[1] = darkBB = 0;  // a refused fen leaves no sets of an earlier position
+    for (Bitboard& b : byRoleBB) b = 0;
+    std::istringstream in(fen);
+    std::string boardText, side, pools, clock, number, own[2], home[2], rest;
+    if (!(in >> boardText >> side >> pools >> clock >> number >> own[RED] >> own[BLACK] >> home[RED] >> home[BLACK]) || in >> rest)
+        return fail(error, "fen needs 9 fields: board, side, pool, quiet moves, move number, own counters, kings' reveal squares");
+    std::memset(board, 0, sizeof board);
+    std::memset(pidx, -1, sizeof pidx);
+    pcount[0] = pcount[1] = 0;
+    darkCount[0] = darkCount[1] = 0;
+    kingSq[0] = kingSq[1] = kingHome[0] = kingHome[1] = -1;
+    int rank = 9, file = 0;
+    for (char ch : boardText) {
+        if (ch == '/') {
+            if (file != 9) return fail(error, "rank does not have 9 files");
+            --rank;
+            file = 0;
+            continue;
+        }
+        if (ch >= '1' && ch <= '9') {
+            file += ch - '0';
+            if (file > 9) return fail(error, "rank does not have 9 files");
+            continue;
+        }
+        const PieceType t = type_from_char(ch);
+        if (t == NO_TYPE || rank < 0 || file > 8) return fail(error, "bad board character");
+        const Color c = std::isupper(static_cast<unsigned char>(ch)) ? RED : BLACK;
+        const int s = make_sq(file, rank);
+        if (t == DARK && T.darkRole[c][s] == NO_TYPE) return fail(error, "face-down piece off its start point");
+        if (t == KING && kingSq[c] >= 0) return fail(error, "more than one king");
+        add_piece(s, make_piece(c, t));
+        if (t == KING) kingSq[c] = int8_t(s);
+        if (t == DARK) ++darkCount[c];
+        ++file;
+    }
+    if (rank != 0 || file != 9) return fail(error, "board must have 10 ranks");
+    for (int c = 0; c < 2; ++c) {
+        if (home[c] == "-") {
+            if (kingSq[c] >= 0) return fail(error, "king without its reveal square");
+            continue;
+        }
+        if (home[c].size() != 2 || home[c][0] < 'a' || home[c][0] > 'i' || home[c][1] < '0' || home[c][1] > '9')
+            return fail(error, "bad reveal square");
+        if (kingSq[c] < 0) return fail(error, "reveal square without its king");
+        kingHome[c] = int8_t(make_sq(home[c][0] - 'a', home[c][1] - '0'));
+        if (!in_king_palace(kingHome[c], kingSq[c])) return fail(error, "king outside its palace");
+    }
+    if (side == "w" || side == "r") stm = RED;
+    else if (side == "b") stm = BLACK;
+    else return fail(error, "bad side to move");
+    std::memset(urn, 0, sizeof urn);
+    urnTotal = 0;
+    if (pools != "-") {
+        // Pool letters are written R A C P N B K; accept any order.
+        for (std::size_t i = 0; i < pools.size();) {
+            const char ch = pools[i++];
+            const PieceType t = type_from_char(ch);
+            if (t == NO_TYPE || t == DARK) return fail(error, "bad pool letter");
+            int n = 0;
+            if (i < pools.size() && pools[i] == '0') return fail(error, "bad pool count");
+            while (i < pools.size() && std::isdigit(static_cast<unsigned char>(pools[i])))
+                n = std::min(n * 10 + (pools[i++] - '0'), 100);  // more than any initial count: refused below
+            if (n == 0) return fail(error, "pool letter without a count");
+            const Color c = std::isupper(static_cast<unsigned char>(ch)) ? RED : BLACK;
+            if (n > URN_INIT[type_slot(t)]) return fail(error, "pool count too large");
+            if (urn[c][type_slot(t)]) return fail(error, "a kind is listed twice in the pool");
+            urn[c][type_slot(t)] = int8_t(n);
+            urnTotal = int8_t(urnTotal + n);
+        }
+    }
+    if (urnTotal < dark_total()) return fail(error, "pool smaller than face-down count");
+    for (const Color c : {RED, BLACK})
+        if ((kingSq[c] >= 0) == king_hidden(c)) return fail(error, "each king is on the board or in the pool");
+    if (dark_total() < hidden_kings()) return fail(error, "fewer face-down pieces than hidden kings");
+    urnMean = int16_t(compute_urn_mean());
+    // A kind's revealed pieces and its count in the urn cannot exceed its initial number (as the referee's
+    // inventory); more pieces would also overflow the move lists (MAX_MOVES).
+    int revealed[2][NUM_SLOTS] = {};
+    for (int s = 0; s < NUM_SQ; ++s)
+        if (board[s] && type_of(board[s]) != DARK)
+            ++revealed[color_of(board[s])][type_slot(type_of(board[s]))];
+    for (int c = 0; c < 2; ++c)
+        for (int sl = 0; sl < NUM_SLOTS; ++sl)
+            if (revealed[c][sl] + urn[c][sl] > URN_INIT[sl]) return fail(error, "more pieces of a kind than at the start");
+    int plies = 0, moveNumber = 0;
+    if (!read_number(clock, 0, QUIET_LIMIT, plies)) return fail(error, "bad quiet-move counter");
+    quiet = int16_t(plies);
+    if (!read_number(number, 1, 1000000, moveNumber)) return fail(error, "bad move number");
+    firstPly = (moveNumber - 1) * 2 + stm;
+    for (int c = 0; c < 2; ++c) {
+        if (!read_number(own[c], 0, OWN_QUIET_LIMIT, plies)) return fail(error, "bad own counter");
+        if (plies && !darkCount[c]) return fail(error, "own counter of a side without face-down pieces");
+        ownQuiet[c] = int8_t(plies);
+    }
+    compute_bitboards();
+    key = compute_key();
+    kingOpen = king_attacked(~stm, kingSq[~stm]);
+    lastIrrev = 0;
+    keyHist.assign(1, key);
+    checkHist.assign(1, uint8_t(in_check()));
+    threatHist.assign(1, 0);
+    moveHist.clear();
+    return true;
+}
+
+std::string Position::fen() const {
+    std::string out;
+    for (int r = 9; r >= 0; --r) {
+        int empty = 0;
+        for (int f = 0; f < 9; ++f) {
+            const Piece p = board[make_sq(f, r)];
+            if (!p) { ++empty; continue; }
+            if (empty) out += char('0' + empty), empty = 0;
+            out += piece_char(p);
+        }
+        if (empty) out += char('0' + empty);
+        if (r) out += '/';
+    }
+    out += stm == RED ? " w " : " b ";
+    static const PieceType order[NUM_SLOTS] = {ROOK, ADVISOR, CANNON, SOLDIER, HORSE, ELEPHANT, KING};
+    std::string pools;
+    for (int c = 0; c < 2; ++c)
+        for (PieceType t : order) {
+            const int n = urn[c][type_slot(t)];
+            if (!n) continue;
+            pools += piece_char(make_piece(Color(c), t));
+            pools += std::to_string(n);
+        }
+    out += pools.empty() ? "-" : pools;
+    out += " " + std::to_string(quiet) + " " + std::to_string((firstPly + int(keyHist.size()) - 1) / 2 + 1) + " " +
+           std::to_string(ownQuiet[RED]) + " " + std::to_string(ownQuiet[BLACK]);
+    for (int c = 0; c < 2; ++c) {
+        out += ' ';
+        if (kingHome[c] < 0) { out += '-'; continue; }
+        out += char('a' + file_of(kingHome[c]));
+        out += char('0' + rank_of(kingHome[c]));
+    }
+    return out;
+}
+
+std::string Position::pretty() const {
+    std::string out;
+    for (int r = 9; r >= 0; --r) {
+        out += char('0' + r);
+        out += ' ';
+        for (int f = 0; f < 9; ++f) {
+            out += piece_char(board[make_sq(f, r)]);
+            out += ' ';
+        }
+        out += '\n';
+    }
+    out += "  a b c d e f g h i\n";
+    out += "fen " + fen() + "\n";
+    return out;
+}
+
+// ---- attack tests on the sets ----
+bool Position::ray_attacked_bb(Color, int k, int d, Bitboard occ, Bitboard E, int x, PieceType xt) const {
+    // Only an e rook / cannon / king on this ray can attack along it.
+    const Bitboard kings = byRoleBB[KING] & ~darkBB;  // not the face-down pieces on the king squares
+    const Bitboard rck = (byRoleBB[ROOK] | byRoleBB[CANNON] | kings) & E;
+    if (!(BB::Ray[k][d] & rck) && (x < 0 || (xt != ROOK && xt != CANNON && xt != KING) || !test(BB::Ray[k][d], x))) return false;
+    int f1, f2;
+    BB::blockers(k, d, occ, f1, f2);
+    if (f1 < 0) return false;
+    if (test(E, f1)) {
+        if (f1 == x ? xt == ROOK : test(byRoleBB[ROOK], f1)) return true;
+        if (f1 == x ? xt == KING : test(kings, f1)) return true;  // facing kings, on a file or a rank
+    }
+    return f2 >= 0 && test(E, f2) && (f2 == x ? xt == CANNON : test(byRoleBB[CANNON], f2));
+}
+
+bool Position::attacked_bb(Color e, int k, Bitboard occ, Bitboard E, int x, PieceType xt) const {
+    const Bitboard xm = x >= 0 ? ~sq_bb(x) : ~Bitboard(0);
+    const Bitboard xb = x >= 0 ? sq_bb(x) : 0;
+    auto rs = [&](PieceType t) { return (byRoleBB[t] & E & xm) | (xt == t ? xb : 0); };
+    const Bitboard dk = darkBB & E & xm;
+    // rook / cannon / facing king along k's file and rank
+    const Bitboard lines = BB::FileBB[file_of(k)] | BB::RankBB[rank_of(k)];
+    // all four rays from one scan; the per-ray logic of ray_attacked_bb
+    if ((rs(ROOK) | rs(CANNON) | (rs(KING) & ~dk)) & lines) {
+        const Bitboard R = rs(ROOK) | (rs(KING) & ~dk), C = rs(CANNON);
+        int f1[4], f2[4];
+        BB::scan4(k, occ, f1, f2);
+        for (int d = 0; d < 4; ++d) {
+            const int a = f1[d];
+            if (a < 0) continue;
+            if (test(R, a)) return true;
+            const int b = f2[d];
+            if (b >= 0 && test(C, b)) return true;
+        }
+    }
+    if (Bitboard h = BB::HorseFrom[k] & rs(HORSE)) {
+        do {
+            const int p = pop_lsb(h);
+            if (!test(occ, BB::Leg[p][k])) return true;
+        } while (h);
+    }
+    if (BB::SoldierFrom[e][k] & rs(SOLDIER)) return true;
+    if (BB::KingTo[k] & dk & byRoleBB[KING]) return true;  // a face-down piece on a king square, in its home palace
+    if (Bitboard a = BB::AdvTo[k] & rs(ADVISOR)) {
+        if (!in_palace(e, k)) a &= ~dk;  // a face-down advisor stays in its palace
+        if (a) return true;
+    }
+    if (Bitboard el = BB::ElephTo[k] & rs(ELEPHANT)) {
+        if (!own_half(e, k)) el &= ~dk;  // a face-down elephant stays on its own half
+        while (el) {
+            const int p = pop_lsb(el);
+            if (!test(occ, BB::Eye[k][p])) return true;
+        }
+    }
+    return false;
+}
+
+bool Position::ray_attacked(Color c, int k, int d) const { return ray_attacked_bb(~c, k, d, occBB, byColorBB[~c]); }
+
+bool Position::king_attacked(Color c, int k) const { return k >= 0 && attacked_bb(~c, k, occBB, byColorBB[~c]); }
+
+namespace {
+inline void add(Move*& out, int from, int to) { *out++ = make_move(from, to); }
+}  // namespace
+
+// The moves in piece-list order; per piece the rays N, S, E, W outwards, or the table order. The search's move
+// ordering breaks ties by the order of generation, so this order is part of the search (bench signature).
+template <bool CAP>
+int Position::gen(Move* list) const {
+    Move* out = list;
+    const Color us = stm, them = ~us;
+    const Bitboard occ = occBB;
+    const Bitboard capt = byColorBB[them] | darkBB;  // capturable squares: only own face-up pieces block
+    const Bitboard tgt = CAP ? capt : capt | (BB_ALL & ~occ);   // legal destinations
+    for (int i = 0; i < pcount[us]; ++i) {
+        const int s = plist[us][i];
+        const Piece pc = board[s];
+        const bool dark = type_of(pc) == DARK;
+        const PieceType t = role(s);
+        switch (t) {
+        case KING: {
+            if (dark) {
+                for (int j = 0; j < T.kingN[s]; ++j)
+                    if (test(tgt, T.kingTo[s][j])) add(out, s, T.kingTo[s][j]);
+                break;
+            }
+            const int k = kingSq[them];
+            const Bitboard m = BB::PalaceAt[kingHome[us]] & tgt & ~(k >= 0 ? sq_bb(k) : Bitboard(0));
+            for (int d = 0; d < 4; ++d)
+                if (const int to = BB::OrthoNb[s][d]; to >= 0 && test(m, to)) add(out, s, to);
+            // Facing kings, on a file or a rank, next to each other or not: king takes king.
+            if (k >= 0)
+                if (const int d = T.dirTo[s][k]; d >= 0 && BB::first_blocker(s, d, occ) == k) add(out, s, k);
+            break;
+        }
+        case ROOK:
+            if (CAP && !(capt & (BB::FileBB[file_of(s)] | BB::RankBB[rank_of(s)]))) break;
+            {   // the four first blockers from one scan
+                int f1[4], f2[4];
+                BB::scan4(s, occ, f1, f2);
+                for (int d = 0; d < 4; ++d) {
+                    const int b = f1[d];
+                    if (!CAP) {
+                        const uint8_t* r = T.ray[s][d];
+                        for (int j = 0, n = T.rayLen[s][d]; j < n && r[j] != b; ++j) add(out, s, r[j]);
+                    }
+                    if (b >= 0 && test(capt, b)) add(out, s, b);
+                }
+                break;
+            }
+        case CANNON:
+            if (CAP && !(capt & (BB::FileBB[file_of(s)] | BB::RankBB[rank_of(s)]))) break;
+            {   // first / second blockers of the four rays from one scan
+                int f1[4], f2[4];
+                BB::scan4(s, occ, f1, f2);
+                for (int d = 0; d < 4; ++d) {
+                    const int b1 = f1[d], b2 = f2[d];
+                    if (!CAP) {
+                        const uint8_t* r = T.ray[s][d];
+                        for (int j = 0, n = T.rayLen[s][d]; j < n && r[j] != b1; ++j) add(out, s, r[j]);
+                    }
+                    if (b2 >= 0 && test(capt, b2)) add(out, s, b2);
+                }
+                break;
+            }
+        case HORSE:
+            if (!(BB::HorseTo[s] & tgt)) break;
+            for (int j = 0; j < T.horseN[s]; ++j)
+                if (!board[T.horseLeg[s][j]] && test(tgt, T.horseTo[s][j])) add(out, s, T.horseTo[s][j]);
+            break;
+        case ELEPHANT: {
+            Bitboard m = BB::ElephTo[s] & tgt;
+            if (dark) m &= BB::Half[us];
+            if (!m) break;
+            for (int j = 0; j < T.elephN[s]; ++j)
+                if (test(m, T.elephTo[s][j]) && !board[T.elephEye[s][j]]) add(out, s, T.elephTo[s][j]);
+            break;
+        }
+        case ADVISOR: {
+            Bitboard m = BB::AdvTo[s] & tgt;
+            if (dark) m &= BB::Palace[us];
+            if (!m) break;
+            for (int j = 0; j < T.advN[s]; ++j)
+                if (test(m, T.advTo[s][j])) add(out, s, T.advTo[s][j]);
+            break;
+        }
+        case SOLDIER: {
+            const Bitboard m = BB::SoldierTo[us][s] & tgt;
+            if (!m) break;
+            const int to = s + (us == RED ? 9 : -9);  // order: forward, west, east (as the mailbox loop)
+            if (to >= 0 && to < NUM_SQ && test(m, to)) add(out, s, to);
+            if (s > 0 && test(m, s - 1)) add(out, s, s - 1);
+            if (test(m, s + 1)) add(out, s, s + 1);  // s + 1 <= 90 < 128
+            break;
+        }
+        default: break;
+        }
+    }
+    return int(out - list);
+}
+
+int Position::gen_moves(Move* list) const { return gen<false>(list); }
+
+// Captures only, in the same order as gen_moves() would list them.
+int Position::gen_captures(Move* list) const { return gen<true>(list); }
+
+namespace {
+inline bool same_line(int a, int b) { return BB::REL[a][b] & 1; }
+inline bool diag_adjacent(int a, int b) { return BB::REL[a][b] & 2; }
+inline bool cheb_le2(int a, int b) { return BB::REL[a][b] & 4; }
+// A non-king move can change attacks on king k only through k's file/rank (sliders, cannon screens,
+// facing generals) or k's diagonal neighbours (horse legs and elephant eyes).
+inline bool touches_king_lines(int from, int to, int k) {
+    return same_line(from, k) || same_line(to, k) || diag_adjacent(from, k);
+}
+}  // namespace
+
+bool Position::safe(Move m) const {
+    const int from = from_sq(m), to = to_sq(m);
+    if (kingSq[stm] < 0) return true;  // it is face down (or gone): it cannot be in check
+    const bool kingMove = type_of(board[from]) == KING;
+    if (!kingMove && !checkHist.back() && !touches_king_lines(from, to, kingSq[stm])) return true;
+    // Board after the move: the mover, not revealed, blocks to; an enemy piece it took is gone.
+    const Color e = ~stm;
+    const Bitboard occ = (occBB & ~sq_bb(from)) | sq_bb(to);
+    const Bitboard E = byColorBB[e] & ~sq_bb(to);
+    bool ok;
+    const int k0 = kingSq[stm];
+    if (kingMove || checkHist.back() || diag_adjacent(from, k0))
+        ok = !attacked_bb(e, kingMove ? to : k0, occ, E);
+    else {
+        // Not in check and the king stays: only rays through from (discovery) or to (new cannon
+        // screen) can carry a new attack.
+        const int df = T.dirTo[k0][from], dt = T.dirTo[k0][to];
+        ok = !((df >= 0 && ray_attacked_bb(e, k0, df, occ, E)) || (dt >= 0 && dt != df && ray_attacked_bb(e, k0, dt, occ, E)));
+    }
+    return ok;
+}
+
+bool Position::gives_check(Move m) const {
+    const int from = from_sq(m), to = to_sq(m);
+    const Piece moving = board[from];
+    if (type_of(moving) == DARK) return false;
+    const int k = kingSq[~stm];
+    if (k < 0 || k == to) return false;  // the king is face down, or taken
+    const PieceType t = type_of(moving);
+    // Off the enemy king's lines a rook/cannon/king cannot attack it, and the others need to be close.
+    if (!kingOpen && !touches_king_lines(from, to, k) && (t == ROOK || t == CANNON || t == KING || !cheb_le2(to, k))) return false;
+    const Bitboard occ = (occBB & ~sq_bb(from)) | sq_bb(to);
+    const Bitboard U = (byColorBB[stm] & ~sq_bb(from)) | sq_bb(to);
+    if (kingOpen || diag_adjacent(from, k) || (t != ROOK && t != CANNON && t != KING && cheb_le2(to, k)))
+        return attacked_bb(stm, k, occ, U, to, t);
+    // The mover can only check along a ray through to; discoveries come through from's ray.
+    const int df = T.dirTo[k][from], dt = T.dirTo[k][to];
+    return (df >= 0 && ray_attacked_bb(stm, k, df, occ, U, to, t)) || (dt >= 0 && dt != df && ray_attacked_bb(stm, k, dt, occ, U, to, t));
+}
+
+bool Position::bound() const {
+    if (ownQuiet[stm] < OWN_QUIET_LIMIT) return false;
+    Move list[MAX_MOVES];
+    const int n = gen_moves(list);
+    return std::any_of(list, list + n, [&](Move m) { return progresses(m) && safe(m); });
+}
+
+int Position::filter_legal(Move* list, int n, bool isBound) const {
+    return isBound ? int(std::remove_if(list, list + n, [&](Move m) { return !progresses(m); }) - list) : n;
+}
+
+int Position::gen_legal(Move* list) const { return filter_legal(list, gen_moves(list), bound()); }
+
+bool Position::has_move() const {
+    Move list[MAX_MOVES];
+    return gen_moves(list) > 0;
+}
+
+void Position::do_move(Move m, StateInfo& st) {
+    const int from = from_sq(m), to = to_sq(m);
+    const Color us = stm, them = ~us;
+    const Piece pc = board[from];
+    const Piece cap = board[to];
+    const bool dark = type_of(pc) == DARK;
+    const Piece np = dark ? reveal_of(m) : pc;  // what stands on to: a revealed piece may be the enemy's
+    st.key = key;
+    st.captured = cap;
+    st.quiet = quiet;
+    st.ownQuiet[0] = ownQuiet[0];
+    st.ownQuiet[1] = ownQuiet[1];
+    st.revealed = dark;
+    st.kingOpen = kingOpen;
+    st.urnMean = urnMean;
+    for (int c = 0; c < 2; ++c) { st.kingSq[c] = kingSq[c]; st.kingHome[c] = kingHome[c]; }
+    st.lastIrrev = int16_t(lastIrrev);
+    const bool hinted = hintMove == m && hintKey == key && hintLen == keyHist.size();
+    const bool wasChecked = checkHist.back() != 0;
+    bb_move(from, to, pc, np, cap);
+    if (cap) {  // of either colour when it is face down
+        key ^= T.zPiece[cap][to];
+        if (type_of(cap) == DARK) --darkCount[color_of(cap)];
+        else if (type_of(cap) == KING) kingSq[them] = -1;
+        remove_piece(to);
+    }
+    key ^= T.zPiece[pc][from];
+    if (dark) {
+        const Color rc = color_of(np);
+        const int sl = type_slot(type_of(np));
+        remove_piece(from);
+        add_piece(to, np);
+        key ^= T.zUrn[rc][sl][urn[rc][sl]];
+        --urn[rc][sl];
+        key ^= T.zUrn[rc][sl][urn[rc][sl]];
+        --urnTotal;
+        --darkCount[us];
+        urnMean = int16_t(compute_urn_mean());
+        if (sl == KING_SLOT) {
+            kingSq[rc] = kingHome[rc] = int8_t(to);
+            key ^= T.zPalace[rc][palace_corner(to)];
+        }
+    } else {
+        move_piece(from, to);
+        if (type_of(pc) == KING) kingSq[us] = int8_t(to);
+    }
+    key ^= T.zPiece[np][to];
+    key ^= T.zSide;
+    const bool progress = cap || dark;
+    quiet = progress ? 0 : int16_t(quiet + 1);
+    count_own(us, progress);
+    stm = them;
+    // Which king can be taken now? One that could not be before the move can be only by the piece that landed on to,
+    // or along a line that the move opened or screened.
+    const PieceType t = type_of(np);
+    const bool shortRange = t != ROOK && t != CANNON && t != KING;
+    const bool kingRevealed = dark && t == KING;
+    bool chk;
+    if (hinted) chk = hintVal;
+    else if (kingSq[them] < 0) chk = false;
+    else if (kingOpen || kingRevealed) chk = in_check();
+    else {  // the test of gives_check, on the board after the move
+        const int k = kingSq[them];
+        if (!touches_king_lines(from, to, k) && (!shortRange || !cheb_le2(to, k))) chk = false;
+        else if (diag_adjacent(from, k) || (shortRange && cheb_le2(to, k))) chk = in_check();
+        else {
+            const int df = T.dirTo[k][from], dt = T.dirTo[k][to];
+            chk = (df >= 0 && ray_attacked(them, k, df)) || (dt >= 0 && dt != df && ray_attacked(them, k, dt));
+        }
+    }
+    const bool newThreat = chk && !kingOpen;
+    if (hinted) kingOpen = false;
+    else {
+        const int k = kingSq[us];
+        kingOpen = k >= 0 &&
+                   (wasChecked || kingRevealed || k == to || touches_king_lines(from, to, k) || (color_of(np) == them && cheb_le2(to, k))) &&
+                   king_attacked(us, k);
+    }
+#ifdef CHAOTIC_VERIFY_LEGAL
+    if (chk != in_check()) { std::fprintf(stderr, "do_move check mismatch %s\n", fen().c_str()); std::abort(); }
+    if (kingOpen != king_attacked(us, kingSq[us])) { std::fprintf(stderr, "do_move open king mismatch %s\n", fen().c_str()); std::abort(); }
+    if (!bitboards_ok()) { std::fprintf(stderr, "do_move bitboards mismatch %s\n", fen().c_str()); std::abort(); }
+#endif
+    keyHist.push_back(key);
+    checkHist.push_back(uint8_t(chk));
+    threatHist.push_back(uint8_t(newThreat));
+    moveHist.push_back(base_move(m));
+    if (progress) lastIrrev = int(keyHist.size()) - 1;
+}
+
+uint64_t Position::key_after(Move m) const {
+    const int from = from_sq(m), to = to_sq(m);
+    const Piece pc = board[from], cap = board[to];
+    uint64_t k = key ^ T.zPiece[pc][from] ^ T.zSide;
+    if (cap) k ^= T.zPiece[cap][to];
+    Piece np = pc;
+    if (type_of(pc) == DARK) {
+        np = reveal_of(m);
+        const auto& z = T.zUrn[color_of(np)][type_slot(type_of(np))];
+        const int n = urn[color_of(np)][type_slot(type_of(np))];
+        k ^= z[n] ^ z[n - 1];
+        if (type_of(np) == KING) k ^= T.zPalace[color_of(np)][palace_corner(to)];
+    }
+    return k ^ T.zPiece[np][to];
+}
+
+uint64_t Position::tt_key_after(Move m) const {
+    const Piece cap = board[to_sq(m)];
+    const bool dark = is_dark_move(m);
+    int own[2] = {ownQuiet[0], ownQuiet[1]}, left[2] = {darkCount[0], darkCount[1]};
+    own[stm] = dark || cap ? 0 : std::min<int>(own[stm] + 1, OWN_QUIET_LIMIT);
+    if (dark) --left[stm];
+    if (type_of(cap) == DARK) --left[color_of(cap)];
+    for (int c = 0; c < 2; ++c)
+        if (!left[c]) own[c] = 0;
+    return key_after(m) ^ T.zOwn[0][own[0]] ^ T.zOwn[1][own[1]];
+}
+
+void Position::undo_move(Move m, const StateInfo& st) {
+    const int from = from_sq(m), to = to_sq(m);
+    stm = ~stm;
+    const Color us = stm;
+    keyHist.pop_back();
+    checkHist.pop_back();
+    threatHist.pop_back();
+    moveHist.pop_back();
+    const Piece np = board[to];
+    const Piece pc = st.revealed ? make_piece(us, DARK) : np;
+    bb_move(from, to, pc, np, st.captured);
+    if (st.revealed) {
+        ++urn[color_of(np)][type_slot(type_of(np))];
+        ++urnTotal;
+        ++darkCount[us];
+        remove_piece(to);
+        add_piece(from, pc);
+    } else {
+        move_piece(to, from);
+    }
+    if (st.captured) {
+        add_piece(to, st.captured);
+        if (type_of(st.captured) == DARK) ++darkCount[color_of(st.captured)];
+    }
+    for (int c = 0; c < 2; ++c) { kingSq[c] = st.kingSq[c]; kingHome[c] = st.kingHome[c]; }
+    key = st.key;
+    quiet = st.quiet;
+    ownQuiet[0] = st.ownQuiet[0];
+    ownQuiet[1] = st.ownQuiet[1];
+    urnMean = st.urnMean;
+    kingOpen = st.kingOpen;
+    lastIrrev = st.lastIrrev;
+#ifdef CHAOTIC_VERIFY_LEGAL
+    if (!bitboards_ok()) { std::fprintf(stderr, "undo_move bitboards mismatch %s\n", fen().c_str()); std::abort(); }
+#endif
+}
+
+void Position::do_null(StateInfo& st) {
+    st.key = key;
+    st.quiet = quiet;
+    st.kingOpen = kingOpen;
+    st.lastIrrev = int16_t(lastIrrev);
+    key ^= T.zSide;
+    stm = ~stm;
+    ++quiet;
+    const bool open = checkHist.back() != 0;
+    keyHist.push_back(key);
+    checkHist.push_back(uint8_t(kingOpen));
+    threatHist.push_back(0);
+    moveHist.push_back(MOVE_NULL);
+    kingOpen = open;
+    lastIrrev = int(keyHist.size()) - 1;  // a null move breaks repetition cycles
+}
+
+void Position::undo_null(const StateInfo& st) {
+    stm = ~stm;
+    key = st.key;
+    quiet = st.quiet;
+    kingOpen = st.kingOpen;
+    lastIrrev = st.lastIrrev;
+    keyHist.pop_back();
+    checkHist.pop_back();
+    threatHist.pop_back();
+    moveHist.pop_back();
+}
+
+int g_chaseRule = 1;
+
+namespace {
+// ---- Perpetual-chase classification -------------------------------------------------------------
+// The definition is that of docs/rules.md, section 7 (the referee has its own implementation, tools/native/chaotic/chase.cpp). It works on
+// a board of public positional types: a face-down piece acts as a face-up piece of its start-square
+// role (so a dark advisor or elephant roams freely here, unlike in ordinary move generation). The one on a king square
+// stays DARK there: it neither threatens nor is threatened, but protects in its home palace. home: Position::kingHome.
+using Mask = std::bitset<NUM_SQ>;
+int sgn(int v) { return (v > 0) - (v < 0); }
+
+int intervening(const Piece* b, int from, int to) {
+    if (from == to || (file_of(from) != file_of(to) && rank_of(from) != rank_of(to))) return -1;
+    const int step = sgn(file_of(to) - file_of(from)) + 9 * sgn(rank_of(to) - rank_of(from));
+    int n = 0;
+    for (int s = from + step; s != to; s += step) n += b[s] != NO_PIECE;
+    return n;
+}
+
+bool geometry(const Piece* b, const int8_t* home, int from, int to) {
+    const Piece pc = b[from];
+    if (!pc || from == to) return false;
+    const int dx = file_of(to) - file_of(from), dy = rank_of(to) - rank_of(from);
+    const int ax = std::abs(dx), ay = std::abs(dy);
+    const Color c = color_of(pc);
+    switch (type_of(pc)) {
+    case KING: return ax + ay == 1 && in_king_palace(home[c], to);
+    case DARK: return ax + ay == 1 && in_palace(c, to);
+    case ROOK: return intervening(b, from, to) == 0;
+    case CANNON: return intervening(b, from, to) == (b[to] ? 1 : 0);
+    case HORSE:
+        if (!((ax == 2 && ay == 1) || (ax == 1 && ay == 2))) return false;
+        return !b[from + (ax == 2 ? sgn(dx) : 9 * sgn(dy))];
+    case ELEPHANT: return ax == 2 && ay == 2 && !b[from + dx / 2 + 9 * (dy / 2)];
+    case ADVISOR: return ax == 1 && ay == 1;
+    case SOLDIER: return (dx == 0 && dy == (c == RED ? 1 : -1)) || (dy == 0 && ax == 1 && !own_half(c, from));
+    default: return false;
+    }
+}
+
+int king_square(const Piece* b, Color c) {
+    for (int s = 0; s < NUM_SQ; ++s)
+        if (b[s] == make_piece(c, KING)) return s;
+    return -1;
+}
+
+// King safety of the hypothetical test: the enemy king counts as a rook ray (facing generals).
+bool king_exposed(const Piece* b, const int8_t* home, Color c) {
+    const int k = king_square(b, c);
+    if (k < 0) return false;
+    for (int s = 0; s < NUM_SQ; ++s) {
+        const Piece pc = b[s];
+        if (!pc || color_of(pc) == c) continue;
+        if (type_of(pc) == KING ? intervening(b, s, k) == 0 : geometry(b, home, s, k)) return true;
+    }
+    return false;
+}
+
+bool safe_capture(Piece* b, const int8_t* home, int from, int to) {
+    const Piece m = b[from], v = b[to];
+    if (from == to || !m || !v || type_of(v) == KING || color_of(m) == color_of(v) || !geometry(b, home, from, to)) return false;
+    b[to] = m;
+    b[from] = NO_PIECE;
+    const bool exposed = king_exposed(b, home, color_of(m));
+    b[from] = m;
+    b[to] = v;
+    return !exposed;
+}
+
+bool major(PieceType t) { return t == ROOK || t == HORSE || t == CANNON; }
+
+// Pieces screening an enemy line onto `actor`'s king ("blocked") and the enemy pieces pinning one of
+// actor's pieces ("pinning"). For non-cannon lines, other non-cannon candidates are not screens.
+void pins(const Piece* b, Color actor, Mask& blocked, Mask& pinning) {
+    const int king = king_square(b, actor);
+    if (king < 0) return;
+    Mask candidates, omitted;
+    int path[NUM_SQ][9];
+    int plen[NUM_SQ] = {};
+    for (int s = 0; s < NUM_SQ; ++s) {
+        const Piece pc = b[s];
+        if (!pc || color_of(pc) == actor) continue;
+        const int dx = file_of(king) - file_of(s), dy = rank_of(king) - rank_of(s);
+        const int ax = std::abs(dx), ay = std::abs(dy);
+        const PieceType t = type_of(pc);
+        bool cand = false;
+        if ((t == ROOK || t == CANNON || t == KING) && (dx == 0 || dy == 0)) {
+            cand = true;
+            const int step = sgn(dx) + 9 * sgn(dy);
+            for (int q = s + step; q != king; q += step) path[s][plen[s]++] = q;
+        } else if (t == HORSE && ((ax == 2 && ay == 1) || (ax == 1 && ay == 2))) {
+            cand = true;
+            path[s][plen[s]++] = s + (ax == 2 ? sgn(dx) : 9 * sgn(dy));
+        } else if (t == ELEPHANT && ax == 2 && ay == 2) {
+            cand = true;
+            path[s][plen[s]++] = s + dx / 2 + 9 * (dy / 2);
+        }
+        if (cand) {
+            candidates.set(s);
+            if (t != CANNON) omitted.set(s);
+        }
+    }
+    for (int s = 0; s < NUM_SQ; ++s) {
+        if (!candidates[s]) continue;
+        const bool cannon = type_of(b[s]) == CANNON;
+        Mask screens;
+        bool friendly = false;
+        for (int k = 0; k < plen[s]; ++k) {
+            const int q = path[s][k];
+            if (b[q] && (cannon || !omitted[q])) {
+                screens.set(q);
+                friendly = friendly || color_of(b[q]) == actor;
+            }
+        }
+        if (screens.count() == (cannon ? 2u : 1u)) {
+            blocked |= screens;
+            if (friendly) pinning.set(s);
+        }
+    }
+}
+
+// Enemy pieces (squares) that `actor` threatens in the sense of the chase rule.
+Mask chase_targets(Piece* b, const int8_t* home, Color actor) {
+    Mask blocked, pinning, out;
+    pins(b, actor, blocked, pinning);
+    for (int target = 0; target < NUM_SQ; ++target) {
+        const Piece victim = b[target];
+        if (!victim || type_of(victim) == KING || type_of(victim) == DARK || color_of(victim) == actor) continue;
+        const PieceType vt = type_of(victim);
+        for (int a = 0; a < NUM_SQ; ++a) {
+            const Piece pc = b[a];
+            if (!pc || color_of(pc) != actor || type_of(pc) == KING || type_of(pc) == DARK || type_of(pc) == SOLDIER) continue;
+            if (blocked[a]) {
+                if (!pinning[target]) continue;
+            } else if (vt == SOLDIER && own_half(color_of(victim), target)) continue;
+            if (!safe_capture(b, home, a, target)) continue;
+            const PieceType at = type_of(pc);
+            const bool always = ((at == HORSE || at == CANNON) && vt == ROOK) || ((at == ADVISOR || at == ELEPHANT) && major(vt));
+            if (!always) {
+                b[target] = pc;  // hypothetical capture; any legal recapture protects the target
+                b[a] = NO_PIECE;
+                bool defended = false;
+                for (int d = 0; d < NUM_SQ && !defended; ++d)
+                    if (b[d] && color_of(b[d]) == color_of(victim)) defended = safe_capture(b, home, d, target);
+                b[a] = pc;
+                b[target] = victim;
+                if (defended) continue;
+                if (at == vt && safe_capture(b, home, target, a)) continue;  // mutual attack of equal pieces
+            }
+            out.set(target);
+            break;
+        }
+    }
+    return out;
+}
+}  // namespace
+
+// Cycle from position `first` to the current one (no captures, reveals or new king threats inside it): a side
+// that newly threatens one fixed physical piece with every one of its moves is a perpetual chaser.
+// Returns 0 (both or neither chase), 2 (side to move wins) or 3 (side to move loses).
+int Position::chase_verdict(int first) const {
+    const int p = int(keyHist.size()) - 1;
+    const int len = p - first;
+    if (len > 2 * MAX_PLY) return 0;
+    Piece boards[2 * MAX_PLY + 1][NUM_SQ];
+    for (int s = 0; s < NUM_SQ; ++s) {
+        const Piece pc = board[s];
+        boards[len][s] = pc && type_of(pc) == DARK && role(s) != KING ? make_piece(color_of(pc), role(s)) : pc;
+    }
+    for (int j = p - 1; j >= first; --j) {  // undo the cycle's pure relocations
+        const Move m = moveHist[j];
+        if (m == MOVE_NULL) return 0;
+        Piece* b = boards[j - first];
+        std::memcpy(b, boards[j - first + 1], NUM_SQ);
+        b[from_sq(m)] = b[to_sq(m)];
+        b[to_sq(m)] = NO_PIECE;
+    }
+    int id[NUM_SQ];
+    for (int s = 0; s < NUM_SQ; ++s) id[s] = boards[0][s] ? s : -1;
+    Mask common[2];
+    common[RED].set();
+    common[BLACK].set();
+    const Color stmFirst = (len & 1) ? ~stm : stm;
+    for (int j = 0; j < len; ++j) {
+        const Color actor = (j & 1) ? ~stmFirst : stmFirst;
+        const Move m = moveHist[first + j];
+        Mask before, after;
+        if (common[actor].any()) {
+            const Mask bsq = chase_targets(boards[j], kingHome, actor);
+            for (int s = 0; s < NUM_SQ; ++s)
+                if (bsq[s]) before.set(id[s]);
+        }
+        id[to_sq(m)] = id[from_sq(m)];
+        id[from_sq(m)] = -1;
+        if (common[actor].none()) continue;
+        const Mask asq = chase_targets(boards[j + 1], kingHome, actor);
+        for (int s = 0; s < NUM_SQ; ++s)
+            if (asq[s]) after.set(id[s]);
+        common[actor] &= after & ~before;
+        if (common[RED].none() && common[BLACK].none()) return 0;
+    }
+    const bool usChase = common[stm].any(), themChase = common[~stm].any();
+    if (usChase == themChase) return 0;
+    return usChase ? 3 : 2;
+}
+
+std::bitset<NUM_SQ> Position::chase_threats(Color actor) const {
+    Piece b[NUM_SQ];
+    for (int s = 0; s < NUM_SQ; ++s) b[s] = board[s] && type_of(board[s]) == DARK && role(s) != KING ? make_piece(color_of(board[s]), role(s)) : board[s];
+    return chase_targets(b, kingHome, actor);
+}
+
+// docs/rules.md, section 7. The third occurrence is judged by the loop from the second one; the search judges the
+// first repetition the same way (the same side makes every occurrence of a position).
+int Position::repetition_status() const {
+    const int p = int(keyHist.size()) - 1;
+    for (int i = p - 4; i >= lastIrrev; i -= 2) {
+        if (keyHist[i] != key) continue;
+        // Moves in the cycle are made from positions i..p-1; the mover at position j made a new threat to the king
+        // iff threatHist[j + 1]. The mover at j is stm when (p-j) is even.
+        bool perpUs = true, perpThem = true, any = false;
+        for (int j = i; j < p; ++j) {
+            const bool threat = threatHist[j + 1] != 0;
+            any = any || threat;
+            if (((p - j) & 1) == 0) perpUs = perpUs && threat;
+            else perpThem = perpThem && threat;
+        }
+        if (perpUs != perpThem) return perpUs ? 3 : 2;
+        if (!any && g_chaseRule)
+            if (const int v = chase_verdict(i)) return v;
+        return darkCount[~stm] ? 2 : 1;  // nobody offends: the side that just moved loses while it can still reveal
+    }
+    return 0;
+}
+
+int Position::occurrences() const {
+    const int p = int(keyHist.size()) - 1;
+    int n = 1;
+    for (int i = p - 4; i >= lastIrrev; i -= 2) n += keyHist[i] == key;
+    return n;
+}
+
+bool Position::may_end_game(Move m) const {
+    if (progresses(m)) return false;
+    if (quiet + 1 >= QUIET_LIMIT) return true;
+    const uint64_t k = key_after(m);
+    for (int i = int(keyHist.size()) - 4; i >= lastIrrev; i -= 2)
+        if (keyHist[i] == k) return true;
+    return false;
+}
+
+bool Position::has_major(Color c) const {
+    for (int i = 0; i < pcount[c]; ++i) {
+        const PieceType t = type_of(board[plist[c][i]]);
+        if (t != KING && t != SOLDIER) return true;  // revealed advisors and elephants roam the whole board
+    }
+    return false;
+}
+
+bool Position::apply_token(const std::string& token, std::string* error) {
+    const Move base = parse_move_coords(token);
+    if (base == MOVE_NONE) return fail(error, "bad move token");
+    // The letters by position: a face-down mover's own first, then that of a face-down piece it took. An x, which
+    // some programs write for a piece they did not see, is skipped.
+    const bool dark = is_dark_move(base), takesDark = type_of(board[to_sq(base)]) == DARK;
+    Piece seen[2] = {NO_PIECE, NO_PIECE};
+    int n = 0;
+    for (std::size_t i = 4; i < token.size(); ++i) {
+        const char ch = token[i];
+        if (ch == 'x' || ch == 'X') continue;
+        const PieceType t = type_from_char(ch);
+        if (t == NO_TYPE || t == DARK) return fail(error, "bad suffix letter");
+        if (n == int(dark) + int(takesDark)) return fail(error, "too many letters");
+        seen[n++] = make_piece(std::isupper(static_cast<unsigned char>(ch)) ? RED : BLACK, t);
+    }
+    return apply_observed(base, dark ? seen[0] : NO_PIECE, seen[dark], error);
+}
+
+bool Position::apply_observed(Move base, Piece reveal, Piece captured, std::string* error) {
+    base = base_move(base);
+    const int from = from_sq(base), to = to_sq(base);
+    const Piece mover = board[from];
+    if (!mover || color_of(mover) != stm) return fail(error, "no piece of side to move on origin");
+    if (game_over()) return fail(error, "the game is over: a king was taken");
+    Move legalMoves[MAX_MOVES];
+    const int n = gen_legal(legalMoves);
+    if (std::find(legalMoves, legalMoves + n, base) == legalMoves + n) return fail(error, "illegal move in history");
+    // Both identities must be in the urn, drawn one after the other. Tested before the move is made, so that a
+    // refused move leaves the position as it was.
+    const bool dark = type_of(mover) == DARK;
+    const bool seen = type_of(board[to]) == DARK && captured != NO_PIECE;
+    auto in_urn = [&](Piece p) { return int(urn[color_of(p)][type_slot(type_of(p))]); };
+    if (dark) {
+        if (reveal == NO_PIECE) return fail(error, "face-down mover without reveal");
+        if (in_urn(reveal) <= 0) return fail(error, "reveal not in pool");
+    }
+    if (seen && in_urn(captured) <= int(dark && captured == reveal)) return fail(error, "captured identity not in pool");
+    // The game goes on only if the hidden kings that are left still have a face-down piece each.
+    const bool takesDark = takes_dark(base), takesKing = takes_king(base) || (seen && type_of(captured) == KING);
+    if (!takesKing && dark_total() - int(dark) - int(takesDark) < hidden_kings() - int(dark && type_of(reveal) == KING))
+        return fail(error, "a face-down piece must be a hidden king: wrong or missing letter");
+    StateInfo st;
+    do_move(dark ? make_move(from, to, reveal) : base, st);
+    if (seen) {  // the captured identity leaves the urn
+        const Color vc = color_of(captured);
+        const int sl = type_slot(type_of(captured));
+        key ^= T.zUrn[vc][sl][urn[vc][sl]];
+        --urn[vc][sl];
+        key ^= T.zUrn[vc][sl][urn[vc][sl]];
+        --urnTotal;
+        urnMean = int16_t(compute_urn_mean());
+        keyHist.back() = key;
+    }
+    return true;
+}
+
+bool Position::valid(std::string* error) const {
+    if (key != compute_key()) return fail(error, "key mismatch");
+    int dark[2] = {0, 0}, cnt[2] = {0, 0};
+    for (int s = 0; s < NUM_SQ; ++s) {
+        const Piece p = board[s];
+        if (!p) { if (pidx[s] != -1) return fail(error, "pidx on empty"); continue; }
+        const Color c = color_of(p);
+        ++cnt[c];
+        if (type_of(p) == DARK) ++dark[c];
+        if (pidx[s] < 0 || plist[c][pidx[s]] != s) return fail(error, "piece list mismatch");
+        if (type_of(p) == KING && kingSq[c] != s) return fail(error, "king square mismatch");
+    }
+    int tot = 0;
+    for (int c = 0; c < 2; ++c) {
+        if (cnt[c] != pcount[c] || dark[c] != darkCount[c]) return fail(error, "count mismatch");
+        if (ownQuiet[c] < 0 || ownQuiet[c] > OWN_QUIET_LIMIT || (ownQuiet[c] && !dark[c])) return fail(error, "bad own counter");
+        for (int sl = 0; sl < NUM_SLOTS; ++sl) { if (urn[c][sl] < 0) return fail(error, "negative urn"); tot += urn[c][sl]; }
+    }
+    if (tot != urnTotal || tot < dark[0] + dark[1]) return fail(error, "urn total mismatch");
+    if (!game_over() && hidden_kings() > dark_total()) return fail(error, "a hidden king without a face-down piece");
+    for (const Color c : {RED, BLACK})
+        if (!game_over() && kingSq[c] >= 0 && (board[kingSq[c]] != make_piece(c, KING) || king_hidden(c) || kingHome[c] < 0 ||
+                               !in_king_palace(kingHome[c], kingSq[c])))
+            return fail(error, "bad king");
+    if (urnMean != compute_urn_mean()) return fail(error, "urn mean mismatch");
+    if (checkHist.back() != uint8_t(in_check())) return fail(error, "check flag mismatch");
+    if (kingOpen != king_attacked(~stm, kingSq[~stm])) return fail(error, "open king mismatch");
+    if (!bitboards_ok()) return fail(error, "bitboards mismatch");
+    return true;
+}
+
+}  // namespace chaotic

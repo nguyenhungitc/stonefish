@@ -1,0 +1,12 @@
+# Build context of fishtest/Dockerfile (the root of the repository): only the
+# files the image needs.
+*
+!fishtest/
+!tools/native/
+!tools/chaotic/
+!tools/match.py
+!tools/sprt.py
+!nets/chaotic.nnue
+fishtest/data/
+**/__pycache__/
+**/*.pyc

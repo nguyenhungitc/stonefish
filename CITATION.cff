@@ -1,0 +1,25 @@
+# This CITATION.cff file was generated with cffinit.
+# Visit https://bit.ly/cffinit to generate yours today!
+
+cff-version: 1.2.0
+title: Chaotic
+message: >-
+  Please cite this software using the metadata from this
+  file.
+type: software
+authors:
+  - name: The Chaotic developers (see AUTHORS file)
+repository-code: 'https://github.com/nguyenhungitc/chaotic'
+url: 'https://github.com/nguyenhungitc/chaotic'
+abstract: >-
+  Chaotic is a UCI engine for chaotic jieqi, the variant of xiangqi in which every piece, the generals too,
+  starts face down and the pieces of both sides are shuffled together: alpha-beta search with chance nodes for
+  face-down moves and captures and NNUE evaluation, with an independent rules referee.
+keywords:
+  - jieqi
+  - xiangqi
+  - artificial intelligence (AI)
+  - tree search
+  - alpha-beta search
+  - NNUE
+license: GPL-3.0

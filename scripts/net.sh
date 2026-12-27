@@ -1,0 +1,93 @@
+#!/bin/sh
+
+# Gets the network of the engine, nets/chaotic.nnue, from the hidden git ref
+# refs/assets/net: a commit that holds only chaotic.nnue, published by
+# scripts/push_net.sh. The ref comes first: nets/chaotic.nnue is also in
+# git, and is replaced when the ref holds another network. The tests, the
+# tools, fishtest and the release archive use it. Run it from anywhere in a git
+# clone of the repository.
+#
+# The network is an HNN net, raw (CHAOTNN1) or compressed (CHAOTNL1 /
+# CHAOTNZ1): the engine recognises the format by its first bytes, whatever the
+# file name.
+#
+# The ref is fetched from the remote origin, then from $CHAOTIC_NET_REPO if
+# that is set (when origin is a fork without the ref, or cannot be fetched
+# without a prompt, e.g. over ssh with a key that has a passphrase), at every
+# run: the copy is replaced when the network of the ref changed. `git clone`
+# itself does not fetch this ref. When the ref cannot be fetched (no
+# connection), an existing copy is kept.
+#
+# No other repository is asked: a network trained for other rules could have the
+# same format, and the engine cannot tell.
+#
+# With --require, a missing or invalid network is an error (exit status 1).
+#
+# Environment variables:
+#   CHAOTIC_NET_REF   the ref (default refs/assets/net)
+#   CHAOTIC_NET_REPO  a repository fetched after origin (default: none)
+
+_filename="chaotic.nnue"
+_ref="${CHAOTIC_NET_REF:-refs/assets/net}"
+_repo="${CHAOTIC_NET_REPO:-}"
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root" || exit 1
+mkdir -p nets
+_dest="nets/$_filename"
+
+# A network the engine reads: an HNN net (CHAOTNN1, CHAOTNL1, CHAOTNZ1)
+is_valid() {
+  [ -s "$1" ] || return 1
+  _m=$(head -c 8 "$1" | od -An -c | tr -d ' \n')
+  case $_m in
+    CHAOTNN1|CHAOTNL1|CHAOTNZ1) return 0 ;;
+  esac
+  return 1
+}
+
+# git fetch that never prompts: no password (HTTPS), and ssh in batch mode
+fetch_quiet() {
+  if [ -z "$GIT_SSH" ]; then
+    _ssh="${GIT_SSH_COMMAND:-$(git config core.sshCommand 2> /dev/null || echo ssh)}"
+    GIT_SSH_COMMAND="$_ssh -o BatchMode=yes" GIT_TERMINAL_PROMPT=0 \
+      git fetch --quiet --no-tags "$@" 2> /dev/null
+  else
+    GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags "$@" 2> /dev/null
+  fi
+}
+
+fetch_network() {
+  if ! git rev-parse --git-dir > /dev/null 2>&1; then
+    echo "Note: not a git clone, cannot fetch $_filename from $_ref."
+    return
+  fi
+  _tmp="$_dest.part"
+  for _remote in origin ${_repo:+"$_repo"}; do
+    rm -f "$_tmp"
+    if fetch_quiet "$_remote" "+$_ref:$_ref" && git cat-file blob "$_ref:$_filename" > "$_tmp" 2> /dev/null; then
+      if ! is_valid "$_tmp"; then
+        echo "Note: $_filename of $_ref of $_remote is not a network this engine reads (HNN: CHAOTNN1, CHAOTNL1, CHAOTNZ1)."
+        continue
+      fi
+      if cmp -s "$_tmp" "$_dest"; then
+        rm -f "$_tmp"
+        echo "Up to date $_dest ($_ref of $_remote)"
+      else
+        mv "$_tmp" "$_dest"
+        echo "Fetched $_dest ($_ref of $_remote)"
+      fi
+      return
+    fi
+  done
+  rm -f "$_tmp"
+  echo "Note: no network this engine reads on $_ref (origin${_repo:+, $_repo})."
+}
+
+fetch_network
+if is_valid "$_dest"; then
+  exit 0
+fi
+echo "No network in $_dest: publish one with scripts/push_net.sh, or set EvalFile to a file."
+[ "$1" = "--require" ] && exit 1
+exit 0

@@ -1,0 +1,40 @@
+/*
+  Chaotic, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+
+  Chaotic is free software: you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
+
+  Chaotic is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include <iostream>
+#ifdef CHAOTIC_UNIVERSAL
+#include "universal.h"
+#endif
+#ifdef CHAOTIC_UNIVERSAL_SLICE
+#include "embedded.h"
+#endif
+
+namespace chaotic {
+int uci_loop(int argc, char** argv);
+}
+
+int main(int argc, char** argv) {
+#ifdef CHAOTIC_UNIVERSAL
+    chaotic::universal::dispatch(argv);  // the best build for the CPU; returns when this one (the baseline) is to run
+#endif
+#ifdef CHAOTIC_UNIVERSAL_SLICE
+    chaotic::embedded_net();  // takes the network the universal binary passed, and closes its descriptor
+#endif
+    std::ios::sync_with_stdio(false);
+    return chaotic::uci_loop(argc, argv);
+}
