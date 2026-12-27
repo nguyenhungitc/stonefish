@@ -15,6 +15,7 @@ import argparse
 import multiprocessing as mp
 import os
 import secrets
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -100,6 +101,7 @@ def main():
     print(f"Chaotic fishtest: http://{args.host}:{args.port}  (data: {data}, "
           f"{settings['concurrency']} games at a time, default base {settings['base_branch']})",
           flush=True)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # runs the finally block, also as process 1 of a container
     try:
         app.run(host=args.host, port=args.port, threaded=True, use_reloader=False)
     finally:

@@ -14,6 +14,7 @@ import os
 import queue
 import random
 import shlex
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -55,6 +56,7 @@ def parse_options(text: str) -> dict:
 class Runner:
     def __init__(self, settings: dict):
         self.base = settings
+        self.stopping = False              # a signal asked the runner to stop
         self.data = Path(settings["data_dir"])
         self.db = DB(str(self.data / "fishtest.db"))
         self.repo = B.Repo(self.data / "repo.git")
@@ -117,6 +119,8 @@ class Runner:
                                               "test put back in the queue\n")
                 self.notify(N.requeued, run["id"], str(e))
             except Exception as e:
+                if self.stopping:      # the way out of a lock can replace SystemExit: not an error of the test
+                    raise SystemExit(0)
                 msg = str(e) if isinstance(e, (B.BuildError, ValueError)) else traceback.format_exc()
                 if self.db.update_run(run["id"], only_if_status=ACTIVE, status="failed",
                                       error=msg, finished=time.time()):
@@ -333,11 +337,24 @@ class Runner:
 def runner_main(settings: dict):
     import signal
 
-    def on_term(*_):
-        raise SystemExit(0)            # runs the finally blocks: the pool is terminated
-    signal.signal(signal.SIGTERM, on_term)
+    runner = Runner(settings)
+
+    def on_stop(*_):
+        # Only the first signal counts: Ctrl-C reaches the runner and the server, which then sends SIGTERM as well
+        if not runner.stopping:
+            runner.stopping = True
+            raise SystemExit(0)        # runs the finally blocks: the pool is terminated
+    signal.signal(signal.SIGINT, on_stop)
+    signal.signal(signal.SIGTERM, on_stop)
+    server = mp.parent_process()       # None with --runner-only
+    if server:
+        # The runner must not outlive the server, however that ends (kill gives it no chance to stop the runner)
+        def watch():
+            server.join()
+            os.kill(os.getpid(), signal.SIGTERM)
+        threading.Thread(target=watch, daemon=True).start()
     try:
-        Runner(settings).loop()
+        runner.loop()
     except (KeyboardInterrupt, SystemExit):
         pass
 
