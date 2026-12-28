@@ -16,8 +16,7 @@
 #
 # The container does not run as root but as the user fishtest (uid 1000), the
 # owner of /data: a new volume gets that owner by itself, a directory of the host
-# mounted on /data must be writable by uid 1000 (see the README for a volume
-# made by an older image, whose files belong to root).
+# mounted on /data must be writable by uid 1000.
 
 FROM python:3.12-slim
 
