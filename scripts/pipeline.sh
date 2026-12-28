@@ -205,6 +205,12 @@ run() {  # run CMD...: echo it, run it (not with --dry-run)
   [[ $DRY_RUN == 1 ]] && return 0
   "$@"
 }
+if [[ $DRY_RUN == 1 ]]; then   # what a real run deletes or renames stays as it is
+  rm() { echo "+ rm $*"; }
+  mv() { echo "+ mv $*"; }
+fi
+log_file() { if [[ $DRY_RUN == 1 ]]; then echo /dev/stdout; else echo "$1"; fi; }   # with --dry-run commands are shown, no log is replaced
+have() { [[ -s "$1" && ( $DRY_RUN == 0 || $FORCE == 0 ) ]]; }   # with --dry-run --force: as if it had been deleted
 uci_opts() {  # uci_opts "A=1,B=2": setoption lines
   local IFS=,; for kv in $1; do [[ -n "$kv" ]] && printf 'setoption name %s value %s\n' "${kv%%=*}" "${kv#*=}"; done
 }
@@ -242,7 +248,7 @@ before=$(stat -c %Y "$ENGINE" "$STONEFISH_NATIVE_LIBRARY" "$STONEFISH_NETPACK" 2
 # shellcheck disable=SC2086
 run cmake -S . -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DSTONEFISH_EMBED_NET=OFF "${ARCH_OPTS[@]}" $BUILD_OPTS > /dev/null || fail "cmake"
 run cmake --build "$BUILD" -j "$HW_CORES" --target stonefish stonefish_difftest stonefish_rules stonefish_netpack \
-  "${CLEAN[@]}" > "logs/build.log" 2>&1 || { tail -n 20 logs/build.log; fail "build (logs/build.log)"; }
+  "${CLEAN[@]}" > "$(log_file logs/build.log)" 2>&1 || { tail -n 20 logs/build.log; fail "build (logs/build.log)"; }
 if [[ "$(stat -c %Y "$ENGINE" "$STONEFISH_NATIVE_LIBRARY" "$STONEFISH_NETPACK" 2> /dev/null | tr '\n' ' ')" != "$before" ]]; then
   done_step "$BUILD_ARCH"
 else
@@ -257,7 +263,8 @@ if [[ ! -f "$CUR" && $GEN == 0 ]]; then
   elif run sh scripts/net.sh && [[ -f nets/stonefish.nnue ]] && is_net nets/stonefish.nnue; then run cp nets/stonefish.nnue "$CUR"
   fi
 fi
-[[ -f "$CUR" ]] || CUR=""
+# --dry-run: gen0 is not copied, and counts as copied
+[[ -f "$CUR" || ( $DRY_RUN == 1 && $GEN == 0 && ( -f "$INIT_NET" || -f nets/stonefish.nnue ) ) ]] || CUR=""
 SRC=${SOURCE_CLI:-$SOURCE}
 # without a net, generation 0 comes from the reference engine if there is one, else from the hand-written evaluation
 [[ -n "$SRC" ]] || SRC=$([[ $GEN == 0 && -z "$CUR" && -x "$REF_ENGINE" ]] && echo ref || echo self)
@@ -289,6 +296,7 @@ fi
 ref_spec() { printf 'ref%s=%s:%s' "$1" "$REF_ENGINE" "$(spec_opts "${REF_NET:+EvalFile=$REF_NET}" "$REF_OPTS" "Hash=$REF_HASH")"; }
 ref_scale() {  # ref_scale FILE...: K of the reference engine (fitted on these files the first time)
   local f="data/$REF_NAME.scale"
+  [[ $DRY_RUN == 1 && ! -s "$f" ]] && { echo 430; return; }   # fitted by a real run: a value to show
   if [[ ! -s "$f" ]]; then "$PYTHON" scripts/datatool.py fit-k "$@" > "$f" || { rm -f "$f"; return 1; }; fi
   cat "$f"
 }
@@ -309,14 +317,14 @@ selfplay() {  # selfplay OUT GAMES SEED: OUT appears only when complete, made in
   while (( made < n )); do
     m=$(( n - made < chunk ? n - made : chunk ))
     p="$out.c$k"; parts+=("$p")
-    if [[ -s "$p" ]]; then
+    if have "$p"; then
       echo "chunk $(( k + 1 )) ($m games): $p is there"
     else
       rm -f "$p.tmp"
       # chunk 0 keeps the seed (a file made in one piece is the same as before); the next ones get their own
       { uci_opts "$GEN_OPTS"
         echo "selfplay ${CUR:+evalfile $ROOT/$CUR }games $m $limit threads $GEN_THREADS random $RANDOM_PLIES hash $GEN_HASH seed $(( k == 0 ? seed : seed * 1000 + k )) out $p.tmp"
-        echo quit; } | run "$ENGINE" || return 1
+        echo quit; } | if [[ $DRY_RUN == 1 ]]; then echo "+ $ENGINE, given:"; cat; else run "$ENGINE"; fi || return 1
       if [[ $DRY_RUN == 0 ]]; then
         [[ -s "$p.tmp" ]] || return 1
         mv -f "$p.tmp" "$p"
@@ -353,7 +361,7 @@ gen_file() {  # gen_file OUT GAMES SEED: one data file of the source (OUT appear
       [[ $DRY_RUN == 1 ]] || stonefish_scale "$out" > /dev/null ;;
     distill)
       need_ref
-      [[ -s "$out.raw" ]] || selfplay "$out.raw" "$n" "$seed" || return 1
+      have "$out.raw" || selfplay "$out.raw" "$n" "$seed" || return 1
       [[ $DRY_RUN == 1 ]] || stonefish_scale "$out.raw" > /dev/null   # Stonefish's scale, from its own scores
       run "$PYTHON" tools/label.py --in "$out.raw" --out "$out.ref" --go "$REF_LABEL_GO" --workers "$LABEL_WORKERS" \
         --timeout "$ENGINE_TIMEOUT" --engine "$REF_ENGINE:$(spec_opts "${REF_NET:+EvalFile=$REF_NET}" "$REF_OPTS" "Hash=$REF_HASH")" || return 1
@@ -366,7 +374,7 @@ gen_file() {  # gen_file OUT GAMES SEED: one data file of the source (OUT appear
       rm -rf "runs/$name"
       run "$PYTHON" tools/match.py --engine "$(ref_spec a)" --engine "$(ref_spec b)" --games "$n" "${lim[@]}" \
         --hash "$REF_HASH" --concurrency "$GEN_THREADS" --seed "$seed" --random-plies "$RANDOM_PLIES" --scores \
-        --out "runs/$name" > "logs/$name.log" 2>&1 || { tail -n 5 "logs/$name.log"; return 1; }
+        --out "runs/$name" > "$(log_file "logs/$name.log")" 2>&1 || { tail -n 5 "logs/$name.log"; return 1; }
       rm -f "$out.ref"
       run "$PYTHON" tools/games2rec.py "$name" --out "$out.ref" || return 1
       rescale_ref "$out.ref" "$out" "$out.src" || return 1
@@ -376,12 +384,12 @@ gen_file() {  # gen_file OUT GAMES SEED: one data file of the source (OUT appear
 if [[ $MODE != train ]]; then
   TRAIN_FILE="data/gen$GEN$SFX.bin"; VAL_FILE="data/val$GEN$SFX.bin"
   if [[ $FORCE == 1 ]]; then rm -f "$TRAIN_FILE" "$TRAIN_FILE".* "$VAL_FILE" "$VAL_FILE".*; fi
-  if [[ ! -s "$TRAIN_FILE" || ! -s "$VAL_FILE" ]]; then
+  if ! have "$TRAIN_FILE" || ! have "$VAL_FILE"; then
     lim_txt=$(gen_limit); lim_txt=${lim_txt% nodes 0}
     step "data ($SRC, $GAMES games$([[ $SRC != ref ]] && echo ", $lim_txt"))"
     # the training data first: the scale of a new reference engine is fitted on the first (largest) file
-    [[ -s "$TRAIN_FILE" ]] || gen_file "$TRAIN_FILE" "$GAMES" "$SEED" || fail "training data ($SRC)"
-    [[ -s "$VAL_FILE" ]] || gen_file "$VAL_FILE" "$VAL_GAMES" $(( SEED + 7 )) || fail "validation data ($SRC)"
+    have "$TRAIN_FILE" || gen_file "$TRAIN_FILE" "$GAMES" "$SEED" || fail "training data ($SRC)"
+    have "$VAL_FILE" || gen_file "$VAL_FILE" "$VAL_GAMES" $(( SEED + 7 )) || fail "validation data ($SRC)"
     [[ $DRY_RUN == 1 ]] || done_step "$("$PYTHON" scripts/datatool.py stats "$TRAIN_FILE")"
   else
     echo "data: $TRAIN_FILE and $VAL_FILE are there"
@@ -393,7 +401,7 @@ fi
 OUT="runs/gen$NEXT"
 mkdir -p "$OUT"
 [[ $FORCE == 1 ]] && rm -f "$OUT"/best.* "$OUT"/last.* "$OUT/.done-train"
-if [[ ! -f "$OUT/.done-train" ]]; then
+if [[ ! -f "$OUT/.done-train" || ( $DRY_RUN == 1 && $FORCE == 1 ) ]]; then
   step train
   shopt -s nullglob
   first=$TRAIN_FROM
@@ -406,6 +414,9 @@ if [[ ! -f "$OUT/.done-train" ]]; then
   # shellcheck disable=SC2206
   DATA+=($EXTRA_TRAIN)
   shopt -u nullglob
+  if [[ $DRY_RUN == 1 ]]; then   # the files the data step would have made
+    (( ${#DATA[@]} )) || DATA=("data/gen$GEN$SFX.bin"); (( ${#VALS[@]} )) || VALS=("data/val$GEN$SFX.bin")
+  fi
   (( ${#DATA[@]} )) || fail "no training data for generations $first..$GEN"
   (( ${#VALS[@]} )) || fail "no validation data data/val$GEN*.bin"
   VAL="${VALS[0]}"
@@ -425,8 +436,9 @@ if [[ ! -f "$OUT/.done-train" ]]; then
     elif [[ -n "$CUR" ]]; then INIT=(--init "$CUR")   # a net the pipeline did not train (gen0): its weights
     fi
   fi
-  NREC=$("$PYTHON" scripts/datatool.py count "${DATA[@]}" | tail -n 1 | cut -d' ' -f1)
-  STREAM_ARGS=(); (( NREC > STREAM )) && STREAM_ARGS=(--stream "$STREAM")
+  NREC=$("$PYTHON" scripts/datatool.py count "${DATA[@]}" 2> /dev/null | tail -n 1 | cut -d' ' -f1)
+  [[ -n "$NREC" ]] || { [[ $DRY_RUN == 1 ]] && NREC="?" || fail "cannot read ${DATA[*]}"; }
+  STREAM_ARGS=(); [[ $NREC != "?" ]] && (( NREC > STREAM )) && STREAM_ARGS=(--stream "$STREAM")
   echo "training on $NREC records of ${#DATA[@]} files: ${DATA[*]}"
   T=${TRAINER:-train/train.py}
   # shellcheck disable=SC2086
@@ -490,7 +502,7 @@ else
       run "$PYTHON" tools/match.py --engine "new=$ENGINE:$(spec_opts "EvalFile=$ROOT/$c" "$MATCH_OPTS")" \
         --engine "old=$ENGINE:$(spec_opts "${CUR:+EvalFile=$ROOT/$CUR}" "$MATCH_OPTS")" --games $(( 2 * MATCH_MAX_PAIRS )) \
         "${LIM[@]}" --hash "$MATCH_HASH" --concurrency "$MATCH_WORKERS" --seed $(( SEED + 11 )) \
-        ${SPRT:+--sprt $SPRT --sprt-model $SPRT_MODEL --sprt-alpha $ALPHA} --resume --out "runs/$name" > "logs/$name.log" 2>&1 \
+        ${SPRT:+--sprt $SPRT --sprt-model $SPRT_MODEL --sprt-alpha $ALPHA} --resume --out "runs/$name" > "$(log_file "logs/$name.log")" 2>&1 \
         || { tail -n 5 "logs/$name.log"; fail "SPRT of $c"; }
     fi
     [[ $DRY_RUN == 1 ]] && { WIN="$c"; break; }
