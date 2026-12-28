@@ -2,6 +2,9 @@
 # =============================================================================
 #  Stonefish — automatic training loop, in stages, until the Elo stops rising
 #
+#  Stages 1 and 2 need a reference engine (REF_MODE=teach); by default there is none (REF_MODE=off) and the loop
+#  starts at stage 3: without a net, the hand-written evaluation plays gen0 and gen1 must beat it by SPRT.
+#
 #  Stage 1 · ref      gen0: the reference engine plays both sides and scores the
 #                     positions; Stonefish learns from it → gen1. With a starting net
 #                     (INIT_NET, or nets/stonefish.nnue) gen1 must beat it by SPRT;
@@ -40,9 +43,9 @@
 #  data (a new batch, --tag aK), then 1.5x the epochs, then a lower learning rate
 #  and more weight on the game results.
 #
-#  REF_MODE (autotune.env) chooses how the reference engine is used: teach (all the
-#  stages above), measure (stage self from the start, the reference engine only
-#  measures every new net) or off (stage self only, no reference engine at all).
+#  REF_MODE (autotune.env) chooses how the reference engine is used: off (the default: stage self only,
+#  no reference engine at all), measure (stage self from the start, the reference engine only measures every
+#  new net) or teach (all the stages above).
 #
 #  Every generation is two calls of scripts/pipeline.sh (--gen-only, then
 #  --train-only). Every step is saved in autotune/state.sh: running the same
@@ -150,8 +153,9 @@ fi
 : "${REF_ENGINE:=$REF_DIR/ref-engine}"
 : "${REF_NET=$(ls "$REF_DIR"/ref-engine*.nnue 2>/dev/null | sort | tail -1)}"
 : "${REF_OPTS=}"; : "${REF_NAME:=$(basename "$REF_ENGINE")}"; : "${REF_HASH:=16}"
-: "${REF_MODE:=teach}"            # teach | measure | off
+: "${REF_MODE:=off}"            # teach | measure | off
 # stages
+if [[ "$REF_MODE" == teach ]]; then FIRST_STAGE=ref; else FIRST_STAGE=self; fi
 : "${GAMES:=20000}"; : "${NODES:=5000}"; : "${EPOCHS:=3}"; : "${LAMBDA:=0.7}"
 [[ -n "${LR:-}" ]] || LR=5e-4   # the trainer's default
 : "${GEN0_GAMES:=$GAMES}"; : "${GEN0_EPOCHS:=$EPOCHS}"
@@ -271,7 +275,10 @@ cur_gen() {   # highest N with nets/genN.nnue (-1 if none)
 }
 net_of() { echo "nets/gen$1.nnue"; }
 opt_net() { if (( $1 >= 0 )); then net_of "$1"; else echo nets/stonefish.nnue; fi; }   # the net option tests use
-opt_label() { if (( $1 >= 0 )); then echo "gen$1"; else echo "the published net"; fi; }
+opt_label() {
+  if (( $1 >= 0 )); then echo "gen$1"; elif [[ -f nets/stonefish.nnue ]]; then echo "the published net"
+  else echo "none (the hand-written evaluation)"; fi
+}
 
 # ----------------------------------------------------------------------------- matches
 # run_match NAME match.py-args... → M_DEC (H1|H0|NONE), M_ELO, M_ERR, M_PAIRS, M_LINE (a finished result is reused)
@@ -365,7 +372,7 @@ write_run_env() {   # write_run_env SOURCE → autotune/run.env for this call, o
   RUN_INFO="$games games, $(case $source in
       ref) echo "the reference engine plays and scores";;
       distill) echo "Stonefish plays $play, the reference engine scores";;
-      self) echo "Stonefish plays and scores, $play";; esac) · train $epochs epochs on gen$from..$g, lr $lr, λ $lambda, $( ((init)) && echo 'from the current net' || echo 'from scratch')"
+      self) echo "Stonefish plays and scores, $play";; esac) · train $epochs epochs on gen$from..$g, lr $lr, λ $lambda, $( ((init)) && [[ -f nets/gen$g.nnue || -f nets/stonefish.nnue || -n "${INIT_NET:-}" ]] && echo 'from the current net' || echo 'from scratch')"
   SPRT_INFO=$(  # the SPRT pipeline.sh runs with these values
     # shellcheck disable=SC1090
     source "$f" > /dev/null 2>&1
@@ -537,7 +544,7 @@ pending_report() {   # a result not sent yet: its generation was promoted just b
 }
 round() {
   local g; g=$(cur_gen); (( g < 0 )) && g=0
-  local stage; stage=$(st stage ref)
+  local stage; stage=$(st stage "$FIRST_STAGE")
   if [[ "$stage" == ref ]] && (( $(cur_gen) >= 1 )); then stage=distill; st_set stage distill; fi
   if (( $(cur_gen) >= 0 )); then   # gen0 too: the starting net's Elo is the baseline
     evaluate_net "$g" || return 1
@@ -636,7 +643,7 @@ check_stop() {   # 0 if finished
       if [[ "$(st "opt_gain_c$(st opt_cycles)")" == 1 ]]; then st_set fails 0; return 1; fi
     fi
     local rep; rep=$(write_report)
-    say "🏁 FINISHED: no new net after $PATIENCE attempts at the highest level, and no option gain. Final net: gen$(cur_gen) (nets/gen$(cur_gen).nnue) · vs the reference engine: $(st "ext_g$(cur_gen)" '?') Elo · options in use: $(best_opts) · total time $(fmt_dur $(( $(date +%s) - $(st start_ts "$(date +%s)") )))"
+    say "🏁 FINISHED: no new net after $PATIENCE attempts at the highest level, and no option gain. Final net: $(opt_label "$(cur_gen)") ($(opt_net "$(cur_gen)")) · vs the reference engine: $(st "ext_g$(cur_gen)" '?') Elo · options in use: $(best_opts) · total time $(fmt_dur $(( $(date +%s) - $(st start_ts "$(date +%s)") )))"
     tg_doc "$rep" "Final report"
     st_set finished 1
     return 0
@@ -652,7 +659,7 @@ write_report() {
   {
     echo "# Stonefish autotune — report ($(date '+%F %T'))"
     echo
-    echo "- REF_MODE: $REF_MODE · stage: **$(st stage ref)** · level $(st level 0)/$LEVEL_CAP · failures in a row: $(st fails 0) · new nets: $(st promos 0)"
+    echo "- REF_MODE: $REF_MODE · stage: **$(st stage "$FIRST_STAGE")** · level $(st level 0)/$LEVEL_CAP · failures in a row: $(st fails 0) · new nets: $(st promos 0)"
     echo "- Current net: **$(opt_label "$(cur_gen)")** ($(opt_net "$(cur_gen)")) · vs the reference engine: $(st "ext_g$(cur_gen)" '?') Elo · best measured: gen$(st best_ext_gen '?') ($(st best_ext '?') Elo)"
     echo "- Engine options in use (set as UCI options in every later generation; make them the defaults in src/ by hand): \`$(best_opts)\`"
     echo "- Option cycles: $(st opt_cycles 0)"
@@ -670,8 +677,10 @@ write_report() {
       echo '|---|---|---|---|---|---|---|---|'
       tail -n +2 "$DEC_FILE" | awk -F'\t' '{printf "| %s | %s | %s | %s | `%s` | %s | %s | %s |\n",$1,$2,$3,$4,$5,$6,$7,$8}'
     fi
-    echo
-    echo "To publish the final net: \`scripts/push_net.sh nets/gen$(cur_gen).nnue\`."
+    if (( $(cur_gen) >= 1 )); then
+      echo
+      echo "To publish the final net: \`scripts/push_net.sh nets/gen$(cur_gen).nnue\`."
+    fi
   } > "$f"
   echo "$f"
 }
@@ -686,10 +695,7 @@ preflight() {
     [[ -z "$REF_NET" || -f "$REF_NET" ]] || err+=("reference engine network not found: $REF_NET (set REF_NET, or empty for none)")
   fi
   case "$REF_MODE" in teach|measure|off) ;; *) err+=("REF_MODE must be teach, measure or off") ;; esac
-  if [[ "$REF_MODE" != teach && ! -f nets/gen0.nnue && -z "${INIT_NET:-}" ]] && (( $(cur_gen) < 0 )); then
-    sh scripts/net.sh > /dev/null 2>&1
-    [[ -f nets/stonefish.nnue ]] || err+=("REF_MODE=$REF_MODE starts from a net: none in nets/ (scripts/net.sh), and no INIT_NET")
-  fi
+  if (( $(cur_gen) < 0 )) && [[ -z "${INIT_NET:-}" ]]; then sh scripts/net.sh > /dev/null 2>&1; fi   # else gen0: no net
   if (( ${#err[@]} )); then
     local e; for e in "${err[@]}"; do log "ERROR: $e"; done
     tg_send "❌ Cannot start: $(printf '%s; ' "${err[@]}")"
@@ -751,8 +757,8 @@ mkdir -p "$AT_DIR" "$RES_DIR" "$AT_DIR/logs" nets data runs
 case "$ACTION" in
   status)
     state_load; SET=(); apply_settings   # (the settings kept: they change only with a run)
-    echo "REF_MODE: $REF_MODE · stage: $(st stage ref) · level $(st level 0)/$LEVEL_CAP · failures in a row: $(st fails 0) · new nets: $(st promos 0)"
-    echo "Current net: gen$(cur_gen) · vs the reference engine: $(st "ext_g$(cur_gen)" '?') Elo · best: gen$(st best_ext_gen '?') ($(st best_ext '?'))"
+    echo "REF_MODE: $REF_MODE · stage: $(st stage "$FIRST_STAGE") · level $(st level 0)/$LEVEL_CAP · failures in a row: $(st fails 0) · new nets: $(st promos 0)"
+    echo "Current net: $(opt_label "$(cur_gen)") · vs the reference engine: $(st "ext_g$(cur_gen)" '?') Elo · best: gen$(st best_ext_gen '?') ($(st best_ext '?'))"
     echo "Settings:$(settings_text)"
     echo "Option cycles: $(st opt_cycles 0)$( [[ "$(st opt_running)" == 1 ]] && echo ' (one running)') · options in use: $(best_opts)"
     if (( OPT_PLAN_OK )); then echo "Option plan: $OPT_PLAN (${#OPT_TESTS[@]} tests, ${#OPT_TC_TESTS[@]} on the clock)"
@@ -810,7 +816,7 @@ apply_settings
 [[ "$REF_MODE" == off ]] || ref_switch
 [[ "$(st finished)" == 1 ]] && { echo "Already finished (remove ST[finished] from $STATE_FILE to continue)."; write_report; exit 0; }
 [[ -n "$(st start_ts)" ]] || st_set start_ts "$(date +%s)"
-case "$(st stage)" in ref|distill|self) ;; *) st_set stage ref ;; esac
+case "$(st stage)" in ref|distill|self) ;; *) st_set stage "$FIRST_STAGE" ;; esac
 if [[ "$REF_MODE" != teach && "$(st stage)" != self ]]; then
   old_stage=$(st stage); ST[stage]=self; ST[level]=0; ST[fails]=0; state_save
   say "🔁 REF_MODE=$REF_MODE: no data from the reference engine → stage $old_stage → self"
