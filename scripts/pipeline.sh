@@ -65,7 +65,7 @@ cd "$ROOT" || exit 1                  # nets/, data/, runs/, logs/ live at the r
 usage() { sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; cat <<'EOF'
 Options:
   -g, --gen N          Generation number of the current net (required, except --build-only, --test-telegram)
-      --source S       self | distill | ref (default: $SOURCE, else ref for -g 0 without a net, self otherwise)
+      --source S       self | distill | ref (default: $SOURCE, else ref for -g 0 without a net if there is a reference engine, self otherwise)
       --gen-only       Only: build, check, gen0 net, generate train + val data
       --train-only     Only: build, train, verify, SPRT, promote (on the data already there)
       --build-only     Only: build (build/pipeline), then exit
