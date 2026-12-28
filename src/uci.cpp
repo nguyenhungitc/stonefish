@@ -490,7 +490,7 @@ int uci_loop(int argc, char** argv) {
             out("nnbench evaluate " + std::to_string(ns(t0, t1, iters)) + " ns, update " + std::to_string(ns(t1, t2, iters)) +
                 " ns, refresh " + std::to_string(ns(t2, t3, iters / 10)) + " ns (sink " + std::to_string(sink & 1) + ")");
         } else if (cmd == "bench") engine.cmd_bench(is);
-        else if (cmd == "selfplay") { engine.wait(); selfplay(is); }
+        else if (cmd == "selfplay") { engine.wait(); selfplay(is); engine.searcher.clear(); }  // it may have loaded a network
         else if (cmd == "compiler") out(build_info());
         else if (!cmd.empty()) out("info string unknown command " + cmd);
         if (once) {

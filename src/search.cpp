@@ -456,6 +456,7 @@ struct Worker {
         const int rs = pos.repetition_status();
         if (rs) v = rs == 1 ? VALUE_DRAW : rs == 2 ? VALUE_KNOWN_WIN : -VALUE_KNOWN_WIN;
         else if (pos.quiet >= QUIET_LIMIT) v = pos.has_move() ? VALUE_DRAW : mated_in(ply);
+        else if (!pos.pcount[pos.stm]) v = mated_in(ply);  // its king is under a face-down piece of the other side
         else if (pos.kingOpen) v = mate_in(ply + 1);
         else return false;
         return true;

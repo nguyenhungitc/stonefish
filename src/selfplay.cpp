@@ -151,8 +151,8 @@ int play_one(const Config& cfg, uint64_t gameSeed, Searcher* S[2], std::vector<T
         std::string err;
         if (!view[side].apply_observed(m, reveal, capId, &err) || !view[~side].apply_observed(m, reveal, NO_PIECE, &err)) {
             std::fprintf(stderr, "selfplay: apply failed: %s\n", err.c_str());
-            result = 0;
-            break;
+            recs.resize(first);
+            return 0;
         }
     }
     for (std::size_t i = first; i < recs.size(); ++i)
