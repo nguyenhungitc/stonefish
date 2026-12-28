@@ -10,6 +10,7 @@ capturing a face-down piece can hit the enemy king (an instant win) or one's own
 | [`test_cases.json`](test_cases.json) | 152 cases, those of the rules included |
 | [`sample_games.jsonl`](sample_games.jsonl) | 215 sample games |
 | [`engine.md`](engine.md) | How the engine deals with hidden kings, the shared pool and the counters |
+| [`network.md`](network.md) | Network, training records, self-play |
 
 When anything disagrees, `rules_reference.py` decides. To check it against the cases and the games: `python3 docs/rules_reference.py --perft`. `tests/stonefish_referee.py` compares the C++ referee with it,
 `tests/stonefish_uci.py` the engine.

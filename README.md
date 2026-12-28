@@ -270,7 +270,7 @@ string bad value <value> for option <name>`.
   start square (50, 2,488 and 119,536 from the start for N = 1 to 3); `perftc N` expands the chance outcomes and prints
   the leaves and the expected mass.
 * `bench [DEPTH]` (default 7) searches a fixed set of positions and prints the
-  node count, the signature of the build (166,769 with the test network, 168,455
+  node count, the signature of the build (166,769 with the test network, 179,511
   with the test network with threat features, see
   [Contributing](#contributing)); `nnbench` times the network's evaluate,
   update and refresh.

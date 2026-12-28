@@ -207,7 +207,7 @@ other settings), and checks:
 - perft 1 to 3 from the start position (50, 2,488 and 119,536);
 - the `bench` signatures: 166,769 nodes with the test network of
   `tests/testnet.py` (a fixed seeded net, independent of the published one),
-  and 168,455 nodes with the same net plus threat features
+  and 179,511 nodes with the same net plus threat features
   (`tests/testnet.py --threats`);
 - the odds and mates of the search against the rules
   (`build/stonefish_searchtest`);

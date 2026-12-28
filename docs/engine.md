@@ -115,18 +115,4 @@ xxxxxxxxx/9/1x5x1/x1x1x1x1x/9/9/X1X1X1X1X/1X5X1/9/XXXXXXXXX w R2A2C2P5N2B2K1r2a2
 
 ## 6. Network
 
-As built (`src/hnn`, `train`):
-
-- **No king buckets and no mirroring**: a king may be face down, and its palace anywhere.
-- **The hidden kings are pool thresholds**: 32 thresholds in all.
-- **Palaces** (optional, input scheme 1 of the file, `train.py --palaces`): each side's palace, one of 56, nothing while its king is face down.
-  Off by default: over 12,000 games at 3,000 nodes per move, nets with these inputs did worse than nets without, by 8 Elo (95% interval −14 to −2).
-- No more than 64 features are active at once, which `f[64]` holds: at most 32 pieces, and each revealed piece has left the 32 thresholds, a revealed king for its palace.
-- `D` cannot be derived from the pool when `N > D`, but it follows from the face-down pieces on the board, which are already features.
-- The network learns the value **after** the chance node; the search computes the probability of hitting a king. Records whose best move captures a face-down piece are dropped like those of other captures.
-- The `TrainRecord` holds the kings in the pool, their reveal squares and the two counters.
-
-Not built, and not measured:
-
-- **King buckets**: one bucket "king face down", plus 6 buckets for (3 bands of ranks × centre or side files), mirrored when the king is on files `f`–`i`; no mirroring while it is face down.
-- **Inputs for the counters**, which would also need more room.
+The inputs, the training records and the self-play are described in [`network.md`](network.md).
