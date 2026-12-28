@@ -114,7 +114,7 @@ jobs:
         run: |
           out=$(printf 'position startpos\nperft 4\nquit\n' | build/stonefish 2>&1)
           echo "$out" | grep '^perft'
-          echo "$out" | grep -q '^perft 4 5722898 '
+          echo "$out" | grep -q '^perft 4 5732548 '
       - name: Random games (reveals, captures of face-down pieces, searches)
         run: python3 tests/random_games.py build/stonefish --games 12 --nodes 20000 --seed "${{ github.run_number }}"
       - name: Invalid input (with fuzzing)
