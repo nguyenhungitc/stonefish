@@ -2,10 +2,10 @@
 
 # Gets the network of the engine, nets/stonefish.nnue, from the hidden git ref
 # refs/assets/net: a commit that holds only stonefish.nnue, published by
-# scripts/push_net.sh. The ref comes first: nets/stonefish.nnue is also in
-# git, and is replaced when the ref holds another network. The tests, the
-# tools, fishtest and the release archive use it. Run it from anywhere in a git
-# clone of the repository.
+# scripts/push_net.sh. The ref is the only source of the network: nets/ is a
+# local copy of it (ignored by git), which the tests, the tools, fishtest and
+# the release archive use. Run it from anywhere in a git clone of the
+# repository.
 #
 # The network is an HNN net, raw (STONENN1) or compressed (STONENL1 /
 # STONENZ1): the engine recognises the format by its first bytes, whatever the

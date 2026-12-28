@@ -86,11 +86,8 @@ class Runner:
                 B.fetch_default_net(self.repo, self.nets, self.cfg()["net_url"])
                 print(f"Fetched the default network ({B.NET_REF}) to {self.nets / B.NET_NAME}", flush=True)
             except Exception as e:
-                if B.checkout_net(self.nets):
-                    print(f"No default network from {B.NET_REF} ({e}): using nets/{B.NET_NAME} of this checkout.", flush=True)
-                else:
-                    print(f"Could not fetch the default network from {B.NET_REF} ({e}): fetch it "
-                          "or upload one on the Networks page.", flush=True)
+                print(f"Could not fetch the default network from {B.NET_REF} ({e}): fetch it "
+                      "or upload one on the Networks page.", flush=True)
         # Tests left active by a previous runner (crash, restart) go back to the queue
         for r in self.db.runs(ACTIVE):
             self.db.update_run(r["id"], status="pending")

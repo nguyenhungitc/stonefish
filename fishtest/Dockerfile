@@ -40,7 +40,6 @@ RUN mkdir -p build/lib \
        tools/native/stonefish/*.cpp -o build/lib/libstonefish_rules.so
 COPY tools/stonefish/ tools/stonefish/
 COPY tools/match.py tools/sprt.py tools/
-COPY nets/stonefish.nnue nets/
 COPY fishtest/ fishtest/
 
 ENV PYTHONUNBUFFERED=1

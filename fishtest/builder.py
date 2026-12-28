@@ -214,15 +214,6 @@ def fetch_default_net(repo: Repo, nets_dir: Path, url: str | None = None,
     return dest
 
 
-def checkout_net(nets_dir: Path) -> bool:
-    """Copies nets/stonefish.nnue of this checkout as the default network, when it is there."""
-    src = Path(__file__).resolve().parent.parent / "nets" / NET_NAME
-    if not is_network(src):
-        return False
-    shutil.copy2(src, Path(nets_dir) / NET_NAME)
-    return True
-
-
 def binary_name() -> str:
     return "stonefish.exe" if os.name == "nt" else "stonefish"
 

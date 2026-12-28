@@ -85,7 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Network
-        run: sh scripts/net.sh --require || python3 tests/testnet.py nets/stonefish.nnue  # none published yet: the test network
+        run: sh scripts/net.sh --require
       - name: Build
         run: |
           cmake -S . -B build -DSTONEFISH_SANITIZE=ON -DSTONEFISH_NATIVE=OFF \
@@ -145,7 +145,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Network (embedded in the binary)
-        run: sh scripts/net.sh --require || python3 tests/testnet.py nets/stonefish.nnue  # none published yet: the test network
+        run: sh scripts/net.sh --require
       - name: Build
         run: |
           cmake -S . -B build -DSTONEFISH_UNIVERSAL=ON -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"

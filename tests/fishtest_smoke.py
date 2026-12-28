@@ -35,12 +35,6 @@ for tc in ("nodes=500", "2+0.02"):
     check(f"a pair at {tc}", len(r["games"]) == 2 and faults == (0, 0, 0) and "MAX_PLIES" not in "".join(r["games"]),
           f"scores {r['scores']}")
 with tempfile.TemporaryDirectory(prefix="stonefish-fishtest-") as data:
-    nets = Path(data) / "nets"
-    nets.mkdir()
-    if (ROOT / "nets" / B.NET_NAME).is_file():
-        check("network of the checkout", B.checkout_net(nets) and B.is_network(nets / B.NET_NAME))
-    else:
-        check("no network in the checkout", not B.checkout_net(nets))
     root = B.__file__
     B.__file__ = str(Path(data) / "fishtest" / "builder.py")  # a clone without build/lib
     (Path(data) / "tools").symlink_to(ROOT / "tools")

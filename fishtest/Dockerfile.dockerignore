@@ -6,7 +6,6 @@
 !tools/stonefish/
 !tools/match.py
 !tools/sprt.py
-!nets/stonefish.nnue
 fishtest/data/
 **/__pycache__/
 **/*.pyc

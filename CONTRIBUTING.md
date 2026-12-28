@@ -128,7 +128,7 @@ cmake --build build -j4
 `sh scripts/net.sh` fetches the **chaotic jieqi network** of the hidden ref
 `refs/assets/net` into `nets/stonefish.nnue`, which the build embeds in the
 binary (CMake `STONEFISH_EMBED_NET`; without the file CMake warns and the binary
-embeds none; none is published yet). The engine loads the file `EvalFile` names first (by default
+embeds none). The engine loads the file `EvalFile` names first (by default
 `stonefish.nnue` in the working directory or next to the binary) and falls back
 on the embedded network (see [Network](./README.md#network)). Networks of other
 engines do not work.

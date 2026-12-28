@@ -43,8 +43,7 @@ cannot reach them (soldiers revealed on the last rank, missing pieces), but thei
 
 - Done: the referee, the position and UCI, the search, the hand-written evaluation, self-play and the trainer. Perft from the start with each face-down piece as its square's role is
   **50 / 2,488 / 119,536**.
-- Open: a network that beats the hand-written evaluation at equal time. The first ones were stronger at equal nodes, but they slow the engine down and no gain at equal time was proven, so none
-  is published and the hand-written evaluation stays the default.
+- Done: a network that beats the hand-written evaluation at equal time, by 62 Elo (95% interval 39 to 86; 850 games at 15 ms per move). It is published under `refs/assets/net` and the build embeds it.
 
 ## Still to be decided
 

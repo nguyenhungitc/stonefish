@@ -10,11 +10,10 @@ __pycache__/
 /data/
 /bin/
 
-# Networks: the trained ones; only the best one, stonefish.nnue, is in git
-/nets/*
+# Networks: a local copy of refs/assets/net (scripts/net.sh), and trained ones
+/nets/
 *.nnue
 *.pt
-!/nets/stonefish.nnue
 
 # Training automation (scripts/README.md): logs, state, the reference engine, local configuration
 /logs/

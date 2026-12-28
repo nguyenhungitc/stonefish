@@ -7,9 +7,9 @@ them, are shuffled together: a piece belongs to the side of its colour once it
 is revealed, whoever moved it, and a king's palace is where it was revealed. [AUTHORS](AUTHORS) names the projects it is
 derived from.
 
-> **Under construction.** The engine's rules, FEN and UCI are those of stonefish
-> jieqi ([`docs/`](docs/README.md) has the rules and the roadmap). It has no
-> network yet: it plays with its hand-written evaluation.
+> **Under construction.** The engine's rules, FEN and UCI are those of chaotic
+> jieqi ([`docs/`](docs/README.md) has the rules and the roadmap). Its
+> [network](#network) is published apart from the code, and the build embeds it.
 
 It is written in C++20 and has:
 
@@ -53,11 +53,11 @@ much larger: 91,687 × Wt bytes more, 11.7 MB for Wt = 128. `stonefish_netpack z
 at every load; `stonefish_netpack leb` (`STONENL1`) keeps the trailer as it is and
 decodes in about 0.1 s.
 
-There is no official network yet. It will be `stonefish.nnue`, published as the single file of the
+The official network, `stonefish.nnue`, is published as the single file of the
 hidden git ref `refs/assets/net` of this repository (by
 `scripts/push_net.sh`), apart from the history of the code.
-`scripts/net.sh` fetches it, when there is one, to `nets/stonefish.nnue`
-(a network of another engine does not fit this one), where the checks, the tools, fishtest, the build (which
+`scripts/net.sh` fetches it to `nets/stonefish.nnue` (a local copy, ignored by
+git; a network of another engine does not fit this one), where the checks, the tools, fishtest, the build (which
 embeds it) and the release archive take it:
 
 ```sh

@@ -25,7 +25,6 @@ on:
       - "tools/sprt.py"
       - "tools/stonefish/**"
       - "tools/native/**"
-      - "nets/stonefish.nnue"
       - ".github/workflows/fishtest-docker.yml"
   workflow_dispatch:
 
