@@ -209,6 +209,8 @@ other settings), and checks:
   `tests/testnet.py` (a fixed seeded net, independent of the published one),
   and 168,455 nodes with the same net plus threat features
   (`tests/testnet.py --threats`);
+- the odds and mates of the search against the rules
+  (`build/stonefish_searchtest`);
 - invalid input (`tests/invalid_input.py`): positions, moves and option values
   the engine must refuse, odd arguments, and seeded fuzzing; the engine must
   refuse them, keep a sound position and never crash (run it on a sanitizer

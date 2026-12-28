@@ -203,6 +203,10 @@ option(STONEFISH_REFEREE_SANITIZE "Address/UB sanitizers for the referee" OFF)
 add_subdirectory(tools/native)
 add_executable(stonefish_difftest tests/difftest.cpp)
 target_link_libraries(stonefish_difftest PRIVATE stonefish_core stonefish_referee)
+# The search's odds and mates against the rules (tests/searchtest.cpp).
+add_executable(stonefish_searchtest tests/searchtest.cpp)
+target_link_libraries(stonefish_searchtest PRIVATE stonefish_core)
+target_compile_options(stonefish_searchtest PRIVATE -Wall -Wextra)
 # The test of the threat features and of the incremental update of a net that has them (tests/threat_test.cpp).
 add_executable(stonefish_threattest tests/threat_test.cpp)
 target_link_libraries(stonefish_threattest PRIVATE stonefish_core)

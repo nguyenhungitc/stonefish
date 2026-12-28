@@ -90,7 +90,7 @@ jobs:
         run: |
           cmake -S . -B build -DSTONEFISH_SANITIZE=ON -DSTONEFISH_NATIVE=OFF \
             -DCMAKE_CXX_FLAGS="-march=x86-64-v3 -DSTONEFISH_VERIFY_LEGAL"
-          cmake --build build -j"$(nproc)" --target stonefish stonefish_difftest stonefish_threattest
+          cmake --build build -j"$(nproc)" --target stonefish stonefish_difftest stonefish_searchtest stonefish_threattest
       # The searches start from the start position and from a game position, on
       # one thread then two.
       - name: Search, one thread then two
@@ -131,6 +131,8 @@ jobs:
         run: python3 tests/ponder_smoke.py build/stonefish "$PWD/nets/stonefish.nnue"
       - name: Differential test
         run: build/stonefish_difftest 200 "${{ github.run_number }}"
+      - name: Search test
+        run: build/stonefish_searchtest 200 "${{ github.run_number }}"
 
   universal:
     name: Universal binary (${{ matrix.arch }})

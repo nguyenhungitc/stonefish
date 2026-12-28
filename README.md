@@ -291,8 +291,8 @@ cmake -S . -B build
 cmake --build build -j4
 ```
 
-This builds the engine (`build/stonefish`), the differential test
-(`build/stonefish_difftest`) and the referee's library
+This builds the engine (`build/stonefish`), the tests of the rules
+(`build/stonefish_difftest`) and of the search (`build/stonefish_searchtest`), and the referee's library
 (`build/lib/libstonefish_rules.so`), which `tools/match.py` and `tools/play.py`
 load from there (or from `$STONEFISH_NATIVE_LIBRARY`); the target `stonefish_netpack`
 (`--target stonefish_netpack`) builds the network packer.
@@ -542,9 +542,10 @@ command and its records.
 
 `bash tools/check_all.sh` checks a clean clone: the engine's rules against the
 referee (`stonefish_difftest`), perft, the `bench` signatures (166,769 nodes with
-the test network of `tests/testnet.py`, 168,455 with its threat features), the
-network evaluator, the threat features (`stonefish_threattest`), pondering, the
-referee's library, the local board and the trainer. A change that is meant to
+the test network of `tests/testnet.py`, 179,511 with its threat features), the
+odds and mates of the search (`stonefish_searchtest`), the network evaluator, the
+threat features (`stonefish_threattest`), pondering, the referee's library, the
+local board and the trainer. A change that is meant to
 keep the search as it is must keep the bench signatures.
 
 ## Terms of use
