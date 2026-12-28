@@ -73,8 +73,7 @@ or an existing local directory, and the architecture a plain word.
    with.
 2. **Build.** The runner takes the pending test with the highest priority (then
    the oldest), and builds each commit with CMake (target `stonefish`, Release, the
-   architecture and the build options of the test). The engine may be at the
-   root of the commit or in `engine/`. Commits from before the engine was named
+   architecture and the build options of the test). Commits from before the engine was named
    Stonefish have no target `stonefish` and cannot be tested. Builds are cached per commit,
    options and architecture. It then checks that each engine starts and
    searches with its network, and runs `bench` (shown on the test page; it

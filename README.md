@@ -8,7 +8,7 @@ is revealed, whoever moved it, and a king's palace is where it was revealed. [AU
 derived from.
 
 > **Under construction.** The engine's rules, FEN and UCI are those of chaotic
-> jieqi ([`docs/`](docs/README.md) has the rules and the roadmap). Its
+> jieqi ([`docs/`](docs/README.md) has the rules and the status). Its
 > [network](#network) is published apart from the code, and the build embeds it.
 
 It is written in C++20 and has:

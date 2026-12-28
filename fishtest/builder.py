@@ -254,13 +254,10 @@ def build(repo: Repo, sha: str, make_args: str, arch: str, jobs: int, builds_dir
     try:
         log(f"Exporting {sha[:10]}\n")
         repo.export(sha, tmp)
-        # The engine at the root, or in engine/ (the layout before the engine was moved to the root)
-        src_root = next((d for d in (tmp, tmp / "engine")
-                         if (d / "CMakeLists.txt").exists() and (d / "src").is_dir()), None)
-        if src_root is None:
-            raise BuildError("no CMakeLists.txt and src/ at the root or in engine/ of this commit")
+        if not ((tmp / "CMakeLists.txt").exists() and (tmp / "src").is_dir()):
+            raise BuildError("no CMakeLists.txt and src/ at the root of this commit")
         bdir = tmp / "build"
-        for cmd in (["cmake", "-S", str(src_root), "-B", str(bdir), *args],
+        for cmd in (["cmake", "-S", str(tmp), "-B", str(bdir), *args],
                     ["cmake", "--build", str(bdir), f"-j{jobs}", "--target", "stonefish"]):
             log(f"$ {' '.join(cmd)}\n")
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
