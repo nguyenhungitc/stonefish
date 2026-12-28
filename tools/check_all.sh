@@ -131,6 +131,7 @@ play_smoke() {  # the local board (tools/play.py): two games over HTTP, no hidde
 fishtest_smoke() { STONEFISH_NATIVE_LIBRARY="$BUILD/lib/libstonefish_rules.so" run python3 tests/fishtest_smoke.py "$BUILD/stonefish"; }
 # the training records read back and replayed with the referee
 record_test() { STONEFISH_NATIVE_LIBRARY="$BUILD/lib/libstonefish_rules.so" run python3 tests/record_test.py "$BUILD/stonefish"; }
+slow_reader() { run python3 tests/slow_reader.py "$BUILD/stonefish"; }  # every line is printed once
 train_smoke() { run "$PYTHON" tests/train_smoke.py "$BUILD/stonefish" --netpack "$BUILD/stonefish_netpack"; }  # needs PyTorch, else skipped
 
 echo "repository $ROOT"
@@ -150,6 +151,7 @@ step hnn-smoke           hnn_smoke
 step threat-test         threat_test
 step evalfile-smoke      evalfile_smoke
 step ponder-smoke        ponder_smoke
+step slow-reader         slow_reader
 step referee-smoke       referee_smoke
 step stonefish-referee    stonefish_referee
 step stonefish-uci        stonefish_uci

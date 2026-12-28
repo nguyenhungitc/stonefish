@@ -229,7 +229,8 @@ other settings), and checks:
 - the network evaluator against reference values, which network the engine
   loads (`EvalFile`, else the embedded one, else an error:
   `tests/evalfile_smoke.py`), pondering, the referee's
-  library from Python, refereed matches (`tests/match_smoke.py`), the local
+  library from Python, output to a slow reader (`tests/slow_reader.py`),
+  refereed matches (`tests/match_smoke.py`), the local
   board, and the trainer on the CPU (when
   PyTorch is installed).
 
