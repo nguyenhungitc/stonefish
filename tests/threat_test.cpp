@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -26,7 +26,7 @@
 //  - the accumulator updated move by move (make_delta, update; a side whose accumulator is refreshed is counted) equals
 //    a full computation (refresh_nocache) and gives the same evaluation, at every ply.
 //
-//   chaotic_threattest NET [GAMES] [SEED]      NET: a net with threat features (tests/testnet.py --threats)
+//   stonefish_threattest NET [GAMES] [SEED]      NET: a net with threat features (tests/testnet.py --threats)
 #include "hnn/hnnue.h"
 #include "hnn/threats.h"
 #include "position.h"
@@ -40,7 +40,7 @@
 #include <string>
 #include <vector>
 
-using namespace chaotic;
+using namespace stonefish;
 
 namespace {
 
@@ -67,7 +67,7 @@ bool same_acc(const hnn::Acc& a, const hnn::Acc& b) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::printf("usage: chaotic_threattest NET [GAMES] [SEED]\n");
+        std::printf("usage: stonefish_threattest NET [GAMES] [SEED]\n");
         return 2;
     }
     const int games = argc > 2 ? std::atoi(argv[2]) : 200;

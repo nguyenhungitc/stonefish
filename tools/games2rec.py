@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / "train")]
-from chaotic.referee import ChaoticGame, ChaoticRules, Verdict, Viewer, deal  # noqa: E402
+from stonefish.referee import StonefishGame, StonefishRules, Verdict, Viewer, deal  # noqa: E402
 import recfile  # noqa: E402
 
 
@@ -30,7 +30,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--side", action="append", help="engine name(s) whose positions are written (default: all with scores)")
     args = ap.parse_args()
-    rules = ChaoticRules()
+    rules = StonefishRules()
     ngames = nrec = skipped = 0
     tally = {}
     if os.path.exists(args.out) and os.path.getsize(args.out):
@@ -46,7 +46,7 @@ def main():
                     continue
                 dark = deal(int(g["seed"]))  # the pieces still face down
                 recs = []
-                with ChaoticGame(rules) as game:
+                with StonefishGame(rules) as game:
                     for ply, m in enumerate(g["moves"]):
                         a, b = square(m["m"][:2]), square(m["m"][2:])
                         reveal, taken = dark.pop(a, None), dark.pop(b, None)

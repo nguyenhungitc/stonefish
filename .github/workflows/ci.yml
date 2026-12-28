@@ -8,7 +8,7 @@
 # the trainer on the CPU (tests/train_smoke.py: continuing from a net file, a
 # short training, the engine loads the result); a build with AddressSanitizer
 # and UndefinedBehaviorSanitizer and the move-generator self-checks
-# (CHAOTIC_VERIFY_LEGAL: legality and check of every move against a full test; perft,
+# (STONEFISH_VERIFY_LEGAL: legality and check of every move against a full test; perft,
 # searches on one and two threads, random games with reveals and captures of
 # face-down pieces and searches along them, invalid input with fuzzing,
 # reproducible search, the network evaluator, the threat features, pondering, the differential test); the universal binary on x86-64 and arm64 with the network
@@ -71,10 +71,10 @@ jobs:
         run: python -m pip install --quiet numpy torch --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
       - name: Build
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCHAOTIC_NATIVE=OFF
-          cmake --build build -j"$(nproc)" --target chaotic chaotic_netpack
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSTONEFISH_NATIVE=OFF
+          cmake --build build -j"$(nproc)" --target stonefish stonefish_netpack
       - name: Train
-        run: python tests/train_smoke.py build/chaotic --netpack build/chaotic_netpack --require
+        run: python tests/train_smoke.py build/stonefish --netpack build/stonefish_netpack --require
 
   sanitizers:
     name: ASan and UBSan
@@ -85,18 +85,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Network
-        run: sh scripts/net.sh --require || python3 tests/testnet.py nets/chaotic.nnue  # none published yet: the test network
+        run: sh scripts/net.sh --require || python3 tests/testnet.py nets/stonefish.nnue  # none published yet: the test network
       - name: Build
         run: |
-          cmake -S . -B build -DCHAOTIC_SANITIZE=ON -DCHAOTIC_NATIVE=OFF \
-            -DCMAKE_CXX_FLAGS="-march=x86-64-v3 -DCHAOTIC_VERIFY_LEGAL"
-          cmake --build build -j"$(nproc)" --target chaotic chaotic_difftest chaotic_threattest
+          cmake -S . -B build -DSTONEFISH_SANITIZE=ON -DSTONEFISH_NATIVE=OFF \
+            -DCMAKE_CXX_FLAGS="-march=x86-64-v3 -DSTONEFISH_VERIFY_LEGAL"
+          cmake --build build -j"$(nproc)" --target stonefish stonefish_difftest stonefish_threattest
       # The searches start from the start position and from a game position, on
       # one thread then two.
       - name: Search, one thread then two
         shell: bash
         run: |
-          net="$PWD/nets/chaotic.nnue"
+          net="$PWD/nets/stonefish.nnue"
           for threads in 1 2; do
             {
               printf 'setoption name EvalFile value %s\nsetoption name Threads value %s\n' "$net" "$threads"
@@ -105,32 +105,32 @@ jobs:
               printf 'position startpos moves a3a4P i6i5r h0g2P h9g7a b0c2N c6c5a c3c4P e6e5n\ngo depth 9\n'
               sleep 25
               echo quit
-            } | build/chaotic > search.log 2>&1 || { cat search.log; exit 1; }
+            } | build/stonefish > search.log 2>&1 || { cat search.log; exit 1; }
             ! grep -E "runtime error|AddressSanitizer" search.log
             [ "$(grep -c bestmove search.log)" = 2 ] || { cat search.log; exit 1; }
             grep bestmove search.log
           done
-      - name: Perft (CHAOTIC_VERIFY_LEGAL checks every move)
+      - name: Perft (STONEFISH_VERIFY_LEGAL checks every move)
         run: |
-          out=$(printf 'position startpos\nperft 4\nquit\n' | build/chaotic 2>&1)
+          out=$(printf 'position startpos\nperft 4\nquit\n' | build/stonefish 2>&1)
           echo "$out" | grep '^perft'
           echo "$out" | grep -q '^perft 4 5722898 '
       - name: Random games (reveals, captures of face-down pieces, searches)
-        run: python3 tests/random_games.py build/chaotic --games 12 --nodes 20000 --seed "${{ github.run_number }}"
+        run: python3 tests/random_games.py build/stonefish --games 12 --nodes 20000 --seed "${{ github.run_number }}"
       - name: Invalid input (with fuzzing)
-        run: python3 tests/invalid_input.py build/chaotic --fuzz 20000 --seed "${{ github.run_number }}"
+        run: python3 tests/invalid_input.py build/stonefish --fuzz 20000 --seed "${{ github.run_number }}"
       - name: Reproducible search
-        run: python3 tests/reprosearch.py build/chaotic --evalfile "$PWD/nets/chaotic.nnue" --steps 12
+        run: python3 tests/reprosearch.py build/stonefish --evalfile "$PWD/nets/stonefish.nnue" --steps 12
       - name: Network evaluator
-        run: python3 tests/hnn_smoke.py build/chaotic
+        run: python3 tests/hnn_smoke.py build/stonefish
       - name: Threat features and their incremental update
         run: |
           python3 tests/testnet.py testnet-threats.hnn --threats
-          build/chaotic_threattest testnet-threats.hnn 200 "${{ github.run_number }}"
+          build/stonefish_threattest testnet-threats.hnn 200 "${{ github.run_number }}"
       - name: Pondering
-        run: python3 tests/ponder_smoke.py build/chaotic "$PWD/nets/chaotic.nnue"
+        run: python3 tests/ponder_smoke.py build/stonefish "$PWD/nets/stonefish.nnue"
       - name: Differential test
-        run: build/chaotic_difftest 200 "${{ github.run_number }}"
+        run: build/stonefish_difftest 200 "${{ github.run_number }}"
 
   universal:
     name: Universal binary (${{ matrix.arch }})
@@ -145,21 +145,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Network (embedded in the binary)
-        run: sh scripts/net.sh --require || python3 tests/testnet.py nets/chaotic.nnue  # none published yet: the test network
+        run: sh scripts/net.sh --require || python3 tests/testnet.py nets/stonefish.nnue  # none published yet: the test network
       - name: Build
         run: |
-          cmake -S . -B build -DCHAOTIC_UNIVERSAL=ON -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
-          cmake --build build -j"$(nproc)" --target chaotic chaotic_difftest
+          cmake -S . -B build -DSTONEFISH_UNIVERSAL=ON -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+          cmake --build build -j"$(nproc)" --target stonefish stonefish_difftest
       - name: Every build this CPU runs
-        run: python3 tests/universal_smoke.py build/chaotic
+        run: python3 tests/universal_smoke.py build/stonefish
       - name: Which network is loaded
-        run: python3 tests/evalfile_smoke.py build/chaotic --net nets/chaotic.nnue
+        run: python3 tests/evalfile_smoke.py build/stonefish --net nets/stonefish.nnue
       - name: Invalid input
-        run: python3 tests/invalid_input.py build/chaotic
+        run: python3 tests/invalid_input.py build/stonefish
       - name: Reproducible search
-        run: python3 tests/reprosearch.py build/chaotic
+        run: python3 tests/reprosearch.py build/stonefish
       - name: Differential test (baseline core)
-        run: build/chaotic_difftest 200 "${{ github.run_number }}"
+        run: build/stonefish_difftest 200 "${{ github.run_number }}"
 
   python:
     name: Python code
@@ -170,7 +170,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Byte-compile
-        run: python -m py_compile tools/*.py train/*.py tests/*.py fishtest/*.py tools/chaotic/*.py scripts/*.py
+        run: python -m py_compile tools/*.py train/*.py tests/*.py fishtest/*.py tools/stonefish/*.py scripts/*.py
       - name: Shell syntax
         run: for f in scripts/*.sh tools/*.sh; do bash -n "$f" || exit 1; done
       - name: Fishtest pages

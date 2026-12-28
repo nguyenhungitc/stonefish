@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -26,38 +26,38 @@
 #include <cstring>
 #if defined(__AVX2__)
 #include <immintrin.h>
-#define CHAOTIC_NN_AVX2 1
+#define STONEFISH_NN_AVX2 1
 #endif
-#if defined(__AVX512F__) && defined(__AVX512BW__) && !defined(CHAOTIC_NO_ZMM)
-#define CHAOTIC_NN_AVX512 1
+#if defined(__AVX512F__) && defined(__AVX512BW__) && !defined(STONEFISH_NO_ZMM)
+#define STONEFISH_NN_AVX512 1
 #endif
-#if defined(CHAOTIC_NN_AVX512) && defined(__AVX512VNNI__)
-#define CHAOTIC_NN_VNNI 1
+#if defined(STONEFISH_NN_AVX512) && defined(__AVX512VNNI__)
+#define STONEFISH_NN_VNNI 1
 #endif
-#if defined(CHAOTIC_NN_AVX2) && defined(__AVXVNNI__) && !defined(CHAOTIC_NN_VNNI)
-#define CHAOTIC_NN_DP256 1
-#define CHAOTIC_DP256(a, x, w) _mm256_dpbusd_avx_epi32(a, x, w)
+#if defined(STONEFISH_NN_AVX2) && defined(__AVXVNNI__) && !defined(STONEFISH_NN_VNNI)
+#define STONEFISH_NN_DP256 1
+#define STONEFISH_DP256(a, x, w) _mm256_dpbusd_avx_epi32(a, x, w)
 #endif
 // isa 2026-10-30: 128-bit kernels for the pre-AVX2 x86 tiers (SSE2 / SSSE3 / SSE4.1) and ARM NEON (armv7-neon, armv8,
 // armv8.2 dotprod). Integer results identical to the scalar / AVX2 code (exact int8 x uint8 dot products, wrapping
 // int16 / int32 adds, same clamps and shifts).
-#if !defined(CHAOTIC_NN_AVX2) && (defined(__SSE2__) || defined(_M_X64))
+#if !defined(STONEFISH_NN_AVX2) && (defined(__SSE2__) || defined(_M_X64))
 #include <immintrin.h>
-#define CHAOTIC_NN_V128 1
-#define CHAOTIC_NN_SSE 1
-#elif !defined(CHAOTIC_NN_AVX2) && (defined(__ARM_NEON) || defined(__ARM_NEON__))
+#define STONEFISH_NN_V128 1
+#define STONEFISH_NN_SSE 1
+#elif !defined(STONEFISH_NN_AVX2) && (defined(__ARM_NEON) || defined(__ARM_NEON__))
 #include <arm_neon.h>
-#define CHAOTIC_NN_V128 1
-#define CHAOTIC_NN_NEON 1
+#define STONEFISH_NN_V128 1
+#define STONEFISH_NN_NEON 1
 #endif
 
-namespace chaotic::nnk {
+namespace stonefish::nnk {
 
 constexpr int NPSQT = 16, L1 = 16, L2 = 32, MAX_W = 1024;
 
-#if defined(CHAOTIC_NN_V128)
+#if defined(STONEFISH_NN_V128)
 namespace v128 {
-#if defined(CHAOTIC_NN_SSE)
+#if defined(STONEFISH_NN_SSE)
 using I16 = __m128i; using I32 = __m128i; using U8 = __m128i;
 inline I16 ld16(const int16_t* p) { return _mm_load_si128((const __m128i*)p); }
 inline void st16(int16_t* p, I16 v) { _mm_store_si128((__m128i*)p, v); }
@@ -92,7 +92,7 @@ inline I32 dot4(I32 acc, X x, const void* w) {
 #endif
 #if defined(__SSSE3__)
 // maddubs layout: 8 int16 pair sums (exact, <= 2 * 127 * 128); widen_add: acc[j] += t[2j] + t[2j + 1]
-#define CHAOTIC_V128_MUB 1
+#define STONEFISH_V128_MUB 1
 inline I16 mub(X x, const void* w) { return _mm_maddubs_epi16(x.b, _mm_load_si128((const __m128i*)w)); }
 inline I32 widen_add(I32 acc, I16 t) { return _mm_add_epi32(acc, _mm_madd_epi16(t, _mm_set1_epi16(1))); }
 #endif
@@ -158,7 +158,7 @@ inline I32 dot4(I32 acc, X x, const void* w) {
 }
 #if defined(__aarch64__) && !defined(__ARM_FEATURE_DOTPROD)
 // maddubs layout via widening multiplies + pairwise add (pair sums exact in int16), vpadal = madd(t, 1) + add
-#define CHAOTIC_V128_MUB 1
+#define STONEFISH_V128_MUB 1
 inline I16 mub(X x, const void* w) {
     const int8x16_t wv = vld1q_s8(reinterpret_cast<const int8_t*>(w));
     return vpaddq_s16(vmull_s8(vget_low_s8(wv), vget_low_s8(x.b)), vmull_high_s8(wv, x.b));
@@ -204,7 +204,7 @@ inline void apply(const int16_t* ftW, const int32_t* psqt, int W, int16_t* dst, 
     auto wrow = [&](int f) { return ftW + std::size_t(f) * std::size_t(W); };
     auto prow = [&](int f) { return psqt + std::size_t(f) * NPSQT; };
     (void)wrow; (void)prow;  // not used by every instruction-set path
-#if defined(CHAOTIC_NN_AVX512)
+#if defined(STONEFISH_NN_AVX512)
     for (int c = 0; c < W; c += 128) {
         __m512i r0 = _mm512_load_si512(src + c), r1 = _mm512_load_si512(src + c + 32),
                 r2 = _mm512_load_si512(src + c + 64), r3 = _mm512_load_si512(src + c + 96);
@@ -231,7 +231,7 @@ inline void apply(const int16_t* ftW, const int32_t* psqt, int W, int16_t* dst, 
     for (int i = 0; i < nAdd; ++i) p = _mm512_add_epi32(p, _mm512_loadu_si512(prow(add[i])));
     for (int i = 0; i < nRem; ++i) p = _mm512_sub_epi32(p, _mm512_loadu_si512(prow(rem[i])));
     _mm512_storeu_si512(pdst, p);
-#elif defined(CHAOTIC_NN_AVX2)
+#elif defined(STONEFISH_NN_AVX2)
     for (int c = 0; c < W; c += 64) {
         __m256i r0 = _mm256_load_si256((const __m256i*)(src + c));
         __m256i r1 = _mm256_load_si256((const __m256i*)(src + c + 16));
@@ -262,7 +262,7 @@ inline void apply(const int16_t* ftW, const int32_t* psqt, int W, int16_t* dst, 
         for (int i = 0; i < nRem; ++i) p = _mm256_sub_epi32(p, _mm256_loadu_si256((const __m256i*)(prow(rem[i]) + h)));
         _mm256_storeu_si256((__m256i*)(pdst + h), p);
     }
-#elif defined(CHAOTIC_NN_V128)
+#elif defined(STONEFISH_NN_V128)
     for (int c = 0; c < W; c += 32) {
         v128::I16 r0 = v128::ld16(src + c), r1 = v128::ld16(src + c + 8), r2 = v128::ld16(src + c + 16), r3 = v128::ld16(src + c + 24);
         for (int i = 0; i < nAdd; ++i) {
@@ -306,7 +306,7 @@ template <int NR>
 inline void thr_block(int16_t* v, const int8_t* thrW, int Wt, int c, const uint32_t* tAdd, int ntA, const uint32_t* tRem,
                       int ntR) {
     auto trow = [&](uint32_t f) { return thrW + std::size_t(f) * std::size_t(Wt) + c; };
-#if defined(CHAOTIC_NN_AVX512)
+#if defined(STONEFISH_NN_AVX512)
     __m512i r[NR];
     for (int j = 0; j < NR; ++j) r[j] = _mm512_load_si512(v + c + 32 * j);
     for (int i = 0; i < ntA; ++i)
@@ -314,7 +314,7 @@ inline void thr_block(int16_t* v, const int8_t* thrW, int Wt, int c, const uint3
     for (int i = 0; i < ntR; ++i)
         for (int j = 0; j < NR; ++j) r[j] = _mm512_sub_epi16(r[j], _mm512_cvtepi8_epi16(_mm256_loadu_si256((const __m256i*)(trow(tRem[i]) + 32 * j))));
     for (int j = 0; j < NR; ++j) _mm512_store_si512(v + c + 32 * j, r[j]);
-#elif defined(CHAOTIC_NN_AVX2)
+#elif defined(STONEFISH_NN_AVX2)
     __m256i r[NR];
     for (int j = 0; j < NR; ++j) r[j] = _mm256_load_si256((const __m256i*)(v + c + 16 * j));
     for (int i = 0; i < ntA; ++i)
@@ -322,7 +322,7 @@ inline void thr_block(int16_t* v, const int8_t* thrW, int Wt, int c, const uint3
     for (int i = 0; i < ntR; ++i)
         for (int j = 0; j < NR; ++j) r[j] = _mm256_sub_epi16(r[j], _mm256_cvtepi8_epi16(_mm_loadu_si128((const __m128i*)(trow(tRem[i]) + 16 * j))));
     for (int j = 0; j < NR; ++j) _mm256_store_si256((__m256i*)(v + c + 16 * j), r[j]);
-#elif defined(CHAOTIC_NN_V128)
+#elif defined(STONEFISH_NN_V128)
     v128::I16 r[NR];
     for (int j = 0; j < NR; ++j) r[j] = v128::ld16(v + c + 8 * j);
     for (int i = 0; i < ntA; ++i)
@@ -341,11 +341,11 @@ inline void thr_block(int16_t* v, const int8_t* thrW, int Wt, int c, const uint3
 }
 inline void thr_rows(int16_t* v, const int8_t* thrW, int Wt, const uint32_t* tAdd, int ntA, const uint32_t* tRem, int ntR) {
     // Blocks of 128 lanes (4 registers of 32 with AVX-512, 8 of 16 with AVX2: two blocks of 4), then the rest by 32.
-#if defined(CHAOTIC_NN_AVX512)
+#if defined(STONEFISH_NN_AVX512)
     constexpr int L = 32;   // lanes per register
-#elif defined(CHAOTIC_NN_AVX2)
+#elif defined(STONEFISH_NN_AVX2)
     constexpr int L = 16;
-#elif defined(CHAOTIC_NN_V128)
+#elif defined(STONEFISH_NN_V128)
     constexpr int L = 8;
 #else
     constexpr int L = 32;
@@ -355,7 +355,7 @@ inline void thr_rows(int16_t* v, const int8_t* thrW, int Wt, const uint32_t* tAd
     for (; c + 32 <= Wt; c += 32) thr_block<32 / L>(v, thrW, Wt, c, tAdd, ntA, tRem, ntR);
 }
 
-#if defined(CHAOTIC_NN_AVX2) || defined(CHAOTIC_NN_V128)
+#if defined(STONEFISH_NN_AVX2) || defined(STONEFISH_NN_V128)
 // kNnzLut.v[m]: the indices of the set bits of the 8-bit mask m, ascending, padded with zeros.
 struct NnzLut {
     alignas(16) uint16_t v[256][8];
@@ -375,7 +375,7 @@ inline void affine_l1(const uint8_t* in, int W, const int32_t* bias, const uint8
                       const uint16_t* preNnz = nullptr, int preN = 0) {
     (void)preNnz; (void)preN;  // used by some instruction-set paths only
     const int32_t* in32 = reinterpret_cast<const int32_t*>(in);
-#if defined(CHAOTIC_NN_VNNI)
+#if defined(STONEFISH_NN_VNNI)
     __m512i a0 = _mm512_loadu_si512(bias), a1 = _mm512_setzero_si512(), a2 = _mm512_setzero_si512(),
             a3 = _mm512_setzero_si512();
     alignas(64) uint16_t nnz[MAX_W / 4];
@@ -394,7 +394,7 @@ inline void affine_l1(const uint8_t* in, int W, const int32_t* bias, const uint8
     for (; i < n; ++i)
         a0 = _mm512_dpbusd_epi32(a0, _mm512_set1_epi32(in32[nnz[i]]), _mm512_load_si512(wb + std::size_t(nnz[i]) * 64));
     _mm512_storeu_si512(out, _mm512_add_epi32(_mm512_add_epi32(a0, a1), _mm512_add_epi32(a2, a3)));
-#elif defined(CHAOTIC_NN_AVX2)
+#elif defined(STONEFISH_NN_AVX2)
     // Sparse: list the nonzero 4-byte chunks branch-free (8 per 32-byte block via a lookup table), then accumulate
     // only those. Exact: every per-chunk product is the same; int32 sums are order-independent (wrapping).
     alignas(32) uint16_t nnzBuf[MAX_W / 4 + 16];
@@ -455,7 +455,7 @@ inline int32_t propagate(int W, const int32_t* l1b, const uint8_t* l1w, const in
     affine_l1(x, W, l1b, l1w, first, preNnz, preN);
     alignas(32) uint8_t s[32];
     int32_t out = fb;
-#ifdef CHAOTIC_NN_AVX2
+#ifdef STONEFISH_NN_AVX2
     {
         // activations: s[0..14] = min(127, clamp(f)^2 >> 19), s[15..29] = clamp(f >> 6, 0, 127), s[30..31] = 0
         alignas(32) int32_t sq[16], cr[16];
@@ -517,7 +517,7 @@ inline void pairwise(const int16_t* us, const int16_t* them, int W, uint8_t* x) 
     for (int k = 0; k < 2; ++k) {
         const int16_t* v = k ? them : us;
         uint8_t* o = x + k * H;
-#ifdef CHAOTIC_NN_AVX2
+#ifdef STONEFISH_NN_AVX2
         const __m256i zero = _mm256_setzero_si256(), mx = _mm256_set1_epi16(127);
         for (int i = 0; i < H; i += 32) {
             __m256i a0 = _mm256_min_epi16(_mm256_max_epi16(_mm256_load_si256((const __m256i*)(v + i)), zero), mx);
@@ -537,12 +537,12 @@ inline void pairwise(const int16_t* us, const int16_t* them, int W, uint8_t* x) 
     }
 }
 
-#if defined(CHAOTIC_NN_AVX2) || defined(CHAOTIC_NN_V128)
-#define CHAOTIC_PAIRWISE_NNZ 1
+#if defined(STONEFISH_NN_AVX2) || defined(STONEFISH_NN_V128)
+#define STONEFISH_PAIRWISE_NNZ 1
 // pairwise() that also lists the nonzero 4-byte output chunks (ascending), as affine_l1 would; returns the count.
 inline int pairwise_nnz(const int16_t* us, const int16_t* them, int W, uint8_t* x, uint16_t* nnz) {
     const int H = W / 2;
-#if defined(CHAOTIC_NN_V128)
+#if defined(STONEFISH_NN_V128)
     int n = 0, base = 0;
     for (int k = 0; k < 2; ++k) {
         const int16_t* v = k ? them : us;
@@ -561,7 +561,7 @@ inline int pairwise_nnz(const int16_t* us, const int16_t* them, int W, uint8_t* 
         }
     }
     return n;
-#elif defined(CHAOTIC_NN_AVX512)
+#elif defined(STONEFISH_NN_AVX512)
     // isa 2026-10-30: 64 output bytes per step; nonzero 4-byte chunks from one 16-bit test mask (VBMI2: compress the
     // chunk indices, else two 8-bit table lookups). Same bytes, same ascending list as the AVX2 code.
     const __m512i z = _mm512_setzero_si512(), mx = _mm512_set1_epi16(127), perm = _mm512_setr_epi64(0, 2, 4, 6, 1, 3, 5, 7);
@@ -623,4 +623,4 @@ inline int pairwise_nnz(const int16_t* us, const int16_t* them, int W, uint8_t* 
 }
 #endif
 
-}  // namespace chaotic::nnk
+}  // namespace stonefish::nnk

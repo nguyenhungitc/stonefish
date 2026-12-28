@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -16,12 +16,12 @@
   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// netpack.h - self-contained lossless compression for CHAOTNN1 (.hnn) nets (no external libraries).
+// netpack.h - self-contained lossless compression for STONENN1 (.hnn) nets (no external libraries).
 //
 // Two container formats, both decode to the *exact* original .hnn bytes (size + CRC32 checked):
-//   "CHAOTNL1"  signed LEB128 of the FT biases, FT weights and PSQT
+//   "STONENL1"  signed LEB128 of the FT biases, FT weights and PSQT
 //               (each block "COMPRESSED_LEB128" + u32 byte count + LEB128 stream), rest stored raw.
-//   "CHAOTNZ1"  context-modelled adaptive binary range coding (LZMA-style coder, two-rate counters) of every
+//   "STONENZ1"  context-modelled adaptive binary range coding (LZMA-style coder, two-rate counters) of every
 //               section: FT weights are predicted from the same channel of the
 //               neighbouring squares of the same piece plane (or palaces) (per-plane integer coefficients fitted by the
 //               packer), residuals coded with contexts from the channel's running scale and local activity.
@@ -75,7 +75,7 @@ constexpr int NSQ = 90, PIECE_FEATS = 16 * NSQ, URN_FEATS = 32, PALACE_FEATS = 2
 
 NETPACK_NOINLINE inline bool layout(const uint8_t* b, size_t n, Layout& L, std::string* err) {
     auto fail = [&](const char* m) { if (err) *err = m; return false; };
-    if (n < 40 || std::memcmp(b, "CHAOTNN1", 8) != 0) return fail("netpack: not a CHAOTNN1 net");
+    if (n < 40 || std::memcmp(b, "STONENN1", 8) != 0) return fail("netpack: not a STONENN1 net");
     uint32_t h[8];
     std::memcpy(h, b + 8, sizeof h);
     if ((h[0] != 1 && h[0] != 3) || h[3] > 1 || h[4] != NPSQT || h[5] != NSTACKS || h[1] < 32 || h[1] > 4096)
@@ -286,7 +286,7 @@ struct IntCoder<Dec> {
 inline int qlog(uint32_t x) { return x ? 32 - __builtin_clz(x) : 0; }  // 0..32
 
 // ------------------------------------------------------------------------------------------------------------------
-// The CHAOTNZ1 model. Encoder and decoder run the same code (template on the coder); `Io` either reads the original
+// The STONENZ1 model. Encoder and decoder run the same code (template on the coder); `Io` either reads the original
 // values (encoder) or writes them (decoder).
 // ------------------------------------------------------------------------------------------------------------------
 constexpr int SCALE_Q = 14, ACT_Q = 12;     // context quantisation levels
@@ -513,7 +513,7 @@ inline bool encode_leb(const std::vector<uint8_t>& raw, std::vector<uint8_t>& ou
     Layout L;
     if (!layout(raw.data(), raw.size(), L, err)) return false;
     out.clear();
-    out.insert(out.end(), {'C', 'H', 'A', 'O', 'T', 'N', 'L', '1'});
+    out.insert(out.end(), {'S', 'T', 'O', 'N', 'E', 'N', 'L', '1'});
     put32(out, uint32_t(raw.size()));
     put32(out, crc32(raw.data(), raw.size()));
     out.insert(out.end(), raw.begin(), raw.begin() + long(L.hdr));
@@ -539,7 +539,7 @@ inline bool encode_z(const std::vector<uint8_t>& raw, std::vector<uint8_t>& out,
     std::memcpy(w0.data(), raw.data() + L.ftW, 2 * w0.size());
     std::vector<Coefs> cf = fit_coefs(L, w0.data(), dead.data());
     out.clear();
-    out.insert(out.end(), {'C', 'H', 'A', 'O', 'T', 'N', 'Z', '1'});
+    out.insert(out.end(), {'S', 'T', 'O', 'N', 'E', 'N', 'Z', '1'});
     put32(out, uint32_t(raw.size()));
     put32(out, crc32(raw.data(), raw.size()));
     out.insert(out.end(), raw.begin(), raw.begin() + long(L.hdr));
@@ -569,14 +569,14 @@ inline bool encode_z(const std::vector<uint8_t>& raw, std::vector<uint8_t>& out,
 }
 
 inline bool is_compressed(const uint8_t* p, size_t n) {
-    return n >= 8 && (std::memcmp(p, "CHAOTNL1", 8) == 0 || std::memcmp(p, "CHAOTNZ1", 8) == 0);
+    return n >= 8 && (std::memcmp(p, "STONENL1", 8) == 0 || std::memcmp(p, "STONENZ1", 8) == 0);
 }
 
-// Decode a CHAOTNL1 / CHAOTNZ1 container back to the original .hnn bytes.
+// Decode a STONENL1 / STONENZ1 container back to the original .hnn bytes.
 inline bool decode(const uint8_t* in, size_t n, std::vector<uint8_t>& raw, std::string* err) {
     auto fail = [&](const char* m) { if (err) *err = m; return false; };
     if (n < 16 + 40 || !is_compressed(in, n)) return fail("netpack: not a compressed net");
-    const bool z = std::memcmp(in, "CHAOTNZ1", 8) == 0;
+    const bool z = std::memcmp(in, "STONENZ1", 8) == 0;
     const uint32_t size = get32(in + 8), crc = get32(in + 12);
     if (size < 40 || size > (1u << 30)) return fail("netpack: bad size");
     raw.assign(size, 0);

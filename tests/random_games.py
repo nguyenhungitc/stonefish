@@ -8,7 +8,7 @@ Every move is a random legal move (`moves`); a face-down mover is revealed as a 
 colour, such that a king that stays hidden still has a face-down piece to be (read from the FEN of `d`), and the identity of a captured face-down piece is sent or not, at random (the
 capturer saw it or not). Short searches (`go nodes N`, on one thread or two) run at random plies and at the end
 of every game (a king taken, or --plies); their bestmove must be legal. The test fails if the engine ends, prints a sanitizer report or a
-CHAOTIC_VERIFY_LEGAL mismatch (build with -DCHAOTIC_VERIFY_LEGAL to have them), or refuses a position or a move. Python
+STONEFISH_VERIFY_LEGAL mismatch (build with -DSTONEFISH_VERIFY_LEGAL to have them), or refuses a position or a move. Python
 standard library only.
 """
 import argparse

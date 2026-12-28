@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Chaotic — automatic training loop, in stages, until the Elo stops rising
+#  Stonefish — automatic training loop, in stages, until the Elo stops rising
 #
 #  Stage 1 · ref      gen0: the reference engine plays both sides and scores the
-#                     positions; Chaotic learns from it → gen1. With a starting net
-#                     (INIT_NET, or nets/chaotic.nnue) gen1 must beat it by SPRT;
+#                     positions; Stonefish learns from it → gen1. With a starting net
+#                     (INIT_NET, or nets/stonefish.nnue) gen1 must beat it by SPRT;
 #                     after DISTILL_PATIENCE failures the next stage starts from it.
-#  Stage 2 · distill  the current Chaotic net plays, the reference engine scores every
+#  Stage 2 · distill  the current Stonefish net plays, the reference engine scores every
 #                     position; train → SPRT against the current net → promote.
 #                     Every new net is measured against the reference engine. Ends
 #                     when the net is close to the reference engine (Elo ≥
@@ -64,7 +64,7 @@
 #     scripts/autotune.sh --stop          # stop safely (resume later)
 #     scripts/autotune.sh --report        # write autotune/REPORT.md and send it to Telegram
 #     scripts/autotune.sh --options       # only one option cycle with the current net (no training;
-#                                         # nets/chaotic.nnue before gen1), then the report to Telegram
+#                                         # nets/stonefish.nnue before gen1), then the report to Telegram
 #     scripts/autotune.sh --setup         # only check / install the build and test environment
 #     scripts/autotune.sh --install-cron  # restart after a reboot
 #     scripts/autotune.sh --init-config   # write scripts/pipeline.env, autotune.env, option-plan.env from the examples
@@ -171,8 +171,8 @@ fi
 
 AT_DIR="$ROOT/autotune"; STATE_FILE="$AT_DIR/state.sh"; LOGF="$AT_DIR/autotune.log"
 RES_DIR="$AT_DIR/results"; DEC_FILE="$AT_DIR/decisions.tsv"
-ENGINE="$ROOT/build/pipeline/chaotic"
-export CHAOTIC_NATIVE_LIBRARY="$ROOT/build/pipeline/lib/libchaotic_rules.so"
+ENGINE="$ROOT/build/pipeline/stonefish"
+export STONEFISH_NATIVE_LIBRARY="$ROOT/build/pipeline/lib/libstonefish_rules.so"
 NCPU=$(nproc 2>/dev/null || echo 2)
 : "${MATCH_WORKERS:=$(( NCPU > 1 ? NCPU - 1 : 1 ))}"
 
@@ -270,7 +270,7 @@ cur_gen() {   # highest N with nets/genN.nnue (-1 if none)
   echo "$max"
 }
 net_of() { echo "nets/gen$1.nnue"; }
-opt_net() { if (( $1 >= 0 )); then net_of "$1"; else echo nets/chaotic.nnue; fi; }   # the net option tests use
+opt_net() { if (( $1 >= 0 )); then net_of "$1"; else echo nets/stonefish.nnue; fi; }   # the net option tests use
 opt_label() { if (( $1 >= 0 )); then echo "gen$1"; else echo "the published net"; fi; }
 
 # ----------------------------------------------------------------------------- matches
@@ -310,7 +310,7 @@ evaluate_net() {   # evaluate_net GEN: Elo of a promoted net against the referen
   say "🎯 Measuring gen$g against the reference engine ($EXT_PAIRS pairs, $EXT_LIMIT)…"
   # shellcheck disable=SC2086
   run_match "ext-$REF_NAME-g$g-$(opts_hash "$(match_opts)|$EXT_LIMIT")" \
-    --engine "chaotic=$ENGINE:$(commas "EvalFile=$ROOT/$net $(match_opts)")" --engine "$(ref_spec)" \
+    --engine "stonefish=$ENGINE:$(commas "EvalFile=$ROOT/$net $(match_opts)")" --engine "$(ref_spec)" \
     --games $(( 2 * EXT_PAIRS )) $EXT_LIMIT --hash "$EXT_HASH" --concurrency "$MATCH_WORKERS" --seed "$EXT_SEED" || return 1
   (( DRY_RUN )) && return 0
   ST[ext_g$g]=$M_ELO; ST[exterr_g$g]=$M_ERR
@@ -364,8 +364,8 @@ write_run_env() {   # write_run_env SOURCE → autotune/run.env for this call, o
   } > "$f"
   RUN_INFO="$games games, $(case $source in
       ref) echo "the reference engine plays and scores";;
-      distill) echo "Chaotic plays $play, the reference engine scores";;
-      self) echo "Chaotic plays and scores, $play";; esac) · train $epochs epochs on gen$from..$g, lr $lr, λ $lambda, $( ((init)) && echo 'from the current net' || echo 'from scratch')"
+      distill) echo "Stonefish plays $play, the reference engine scores";;
+      self) echo "Stonefish plays and scores, $play";; esac) · train $epochs epochs on gen$from..$g, lr $lr, λ $lambda, $( ((init)) && echo 'from the current net' || echo 'from scratch')"
   SPRT_INFO=$(  # the SPRT pipeline.sh runs with these values
     # shellcheck disable=SC1090
     source "$f" > /dev/null 2>&1
@@ -650,7 +650,7 @@ check_stop() {   # 0 if finished
 write_report() {
   local f="$AT_DIR/REPORT.md" g
   {
-    echo "# Chaotic autotune — report ($(date '+%F %T'))"
+    echo "# Stonefish autotune — report ($(date '+%F %T'))"
     echo
     echo "- REF_MODE: $REF_MODE · stage: **$(st stage ref)** · level $(st level 0)/$LEVEL_CAP · failures in a row: $(st fails 0) · new nets: $(st promos 0)"
     echo "- Current net: **$(opt_label "$(cur_gen)")** ($(opt_net "$(cur_gen)")) · vs the reference engine: $(st "ext_g$(cur_gen)" '?') Elo · best measured: gen$(st best_ext_gen '?') ($(st best_ext '?') Elo)"
@@ -688,7 +688,7 @@ preflight() {
   case "$REF_MODE" in teach|measure|off) ;; *) err+=("REF_MODE must be teach, measure or off") ;; esac
   if [[ "$REF_MODE" != teach && ! -f nets/gen0.nnue && -z "${INIT_NET:-}" ]] && (( $(cur_gen) < 0 )); then
     sh scripts/net.sh > /dev/null 2>&1
-    [[ -f nets/chaotic.nnue ]] || err+=("REF_MODE=$REF_MODE starts from a net: none in nets/ (scripts/net.sh), and no INIT_NET")
+    [[ -f nets/stonefish.nnue ]] || err+=("REF_MODE=$REF_MODE starts from a net: none in nets/ (scripts/net.sh), and no INIT_NET")
   fi
   if (( ${#err[@]} )); then
     local e; for e in "${err[@]}"; do log "ERROR: $e"; done
@@ -738,7 +738,7 @@ case "$ACTION" in
     items=(); for d in autotune data runs logs; do [[ -n "$(ls -A "$d" 2> /dev/null)" ]] && items+=("$d"); done
     gens=(); for f in nets/gen*.nnue nets/archive; do [[ -e "$f" ]] && gens+=("$f"); done
     (( ${#items[@]} + ${#gens[@]} )) || { echo "Nothing to reset."; exit 0; }
-    echo "Moves ${items[*]} ${gens[*]} to $dst and starts from zero (nets/chaotic.nnue is kept)."
+    echo "Moves ${items[*]} ${gens[*]} to $dst and starts from zero (nets/stonefish.nnue is kept)."
     if (( ! RESET_YES )); then read -r -p "Continue? [y/N] " ans; [[ "$ans" == [yY]* ]] || exit 1; fi
     mkdir -p "$dst/nets"
     for d in "${items[@]}"; do mv "$d" "$dst/"; done
@@ -798,7 +798,7 @@ if [[ "$ACTION" == options ]]; then   # only one option cycle with the current n
   (( OPT_PLAN_OK )) || { echo "No option plan ($OPT_PLAN): see scripts/option-plan.env.example" >&2; exit 5; }
   g=$(cur_gen)
   setup_env --no-torch || exit 5
-  (( g < 0 )) && [[ ! -f nets/chaotic.nnue ]] && sh scripts/net.sh > /dev/null 2>&1
+  (( g < 0 )) && [[ ! -f nets/stonefish.nnue ]] && sh scripts/net.sh > /dev/null 2>&1
   [[ -f "$(opt_net "$g")" ]] || { say "❌ Option tests: no net ($(opt_net "$g"); scripts/net.sh)"; exit 5; }
   log "\$ pipeline.sh --build-only"
   "$PIPELINE" --build-only >> "$AT_DIR/logs/pipeline.log" 2>&1 9>&- || { say "❌ Option tests: build failed, see autotune/logs/pipeline.log"; exit 5; }
@@ -830,7 +830,7 @@ trap 'on_signal INT' INT; trap 'on_signal TERM' TERM; trap on_exit EXIT
 preflight || exit 5
 RESUMED=""; (( $(cur_gen) >= 1 )) && RESUMED=" (resuming)"
 case "$REF_MODE" in
-  teach)   PLAN="reference engine games (gen0) → the reference engine scores Chaotic games until ≥ $NEAR_REF_ELO Elo vs it → self-play → engine options from $OPT_START_ELO Elo" ;;
+  teach)   PLAN="reference engine games (gen0) → the reference engine scores Stonefish games until ≥ $NEAR_REF_ELO Elo vs it → self-play → engine options from $OPT_START_ELO Elo" ;;
   measure) PLAN="self-play from the start (the reference engine only measures every new net) → engine options from gen$OPT_START_GEN" ;;
   off)     PLAN="self-play only, no reference engine → engine options from gen$OPT_START_GEN" ;;
 esac

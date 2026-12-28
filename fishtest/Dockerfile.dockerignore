@@ -3,10 +3,10 @@
 *
 !fishtest/
 !tools/native/
-!tools/chaotic/
+!tools/stonefish/
 !tools/match.py
 !tools/sprt.py
-!nets/chaotic.nnue
+!nets/stonefish.nnue
 fishtest/data/
 **/__pycache__/
 **/*.pyc

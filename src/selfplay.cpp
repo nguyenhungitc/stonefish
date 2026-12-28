@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -35,7 +35,7 @@
 #include <thread>
 #include <vector>
 
-namespace chaotic {
+namespace stonefish {
 
 #pragma pack(push, 1)
 struct TrainRecord {
@@ -59,7 +59,7 @@ struct RecordHeader {
 };
 #pragma pack(pop)
 static_assert(sizeof(TrainRecord) == 118 && sizeof(RecordHeader) == sizeof(TrainRecord), "record layout");
-constexpr RecordHeader RECORD_HEADER = {{'C', 'H', 'A', 'O', 'T', 'R', 'E', 'C'}, 2, sizeof(TrainRecord), 2, {}};
+constexpr RecordHeader RECORD_HEADER = {{'S', 'T', 'O', 'N', 'E', 'R', 'E', 'C'}, 2, sizeof(TrainRecord), 2, {}};
 
 namespace {
 
@@ -255,4 +255,4 @@ void selfplay(std::istringstream& is) {
     std::fflush(stdout);
 }
 
-}  // namespace chaotic
+}  // namespace stonefish

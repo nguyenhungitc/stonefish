@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -27,7 +27,7 @@
 #include <string>
 #include <vector>
 
-namespace chaotic {
+namespace stonefish {
 
 struct Limits {
     int depth = 0;
@@ -97,4 +97,4 @@ bool see_ge(const Position& pos, Move m, int threshold);
 int see_value(const Position& pos, Move m);  // exact SEE value (search over thresholds)
 
 }  // namespace search
-}  // namespace chaotic
+}  // namespace stonefish

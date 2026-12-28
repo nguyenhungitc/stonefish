@@ -3,7 +3,7 @@
 No void game, no illegal move, no loss on time, and the engine loses only by a king taken face down, which nobody can see. An engine that crashes loses its
 games; one that is killed from outside or does not start has no result; --resume continues only the same match.
 
-  python3 tests/match_smoke.py [--engine build/chaotic] [--games 24]
+  python3 tests/match_smoke.py [--engine build/stonefish] [--games 24]
 """
 import argparse
 import json
@@ -14,15 +14,15 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ap = argparse.ArgumentParser()
-ap.add_argument("--engine", default=str(ROOT / "build/chaotic"))
+ap.add_argument("--engine", default=str(ROOT / "build/stonefish"))
 ap.add_argument("--games", type=int, default=24)
 args = ap.parse_args()
 engine = Path(args.engine).resolve()
 
-with tempfile.TemporaryDirectory(prefix="chaotic-match-") as out:
+with tempfile.TemporaryDirectory(prefix="stonefish-match-") as out:
     for limit in (["--nodes", "1000"], ["--tc", "2+0.02"]):
         run = Path(out) / limit[0].strip("-")
-        subprocess.run([sys.executable, str(ROOT / "tools/match.py"), "--engine", f"chaotic={engine}", "--engine", "random=random",
+        subprocess.run([sys.executable, str(ROOT / "tools/match.py"), "--engine", f"stonefish={engine}", "--engine", "random=random",
                         "--games", str(args.games), "--hash", "4", "--concurrency", "4", "--out", str(run), *limit],
                        check=True, stdout=subprocess.DEVNULL, timeout=300)
         s = json.loads((run / "summary.json").read_text())
@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix="chaotic-match-") as out:
         print(f"match_smoke: {' '.join(limit)}: {s['games']} games +{s['w']}={s['d']}-{s['l']} {s['reasons']}, void {len(void)}")
         unlucky = 0  # lost by the capture of a face-down king
         for g in map(json.loads, (run / "games.jsonl").read_text().splitlines()):
-            if g["result"] == (0 if g["red"] == "chaotic" else 1):
+            if g["result"] == (0 if g["red"] == "stonefish" else 1):
                 unlucky += g["moves"][-1]["c"] in ("K", "k")
         if void or bad or s["games"] != args.games or unlucky != s["l"] or s["score"] < 0.7:
             sys.exit("match_smoke: FAILED")
@@ -50,7 +50,7 @@ def check(what, ok, r):
         sys.exit(r.stdout + r.stderr)
 
 
-with tempfile.TemporaryDirectory(prefix="chaotic-match-") as d:
+with tempfile.TemporaryDirectory(prefix="stonefish-match-") as d:
     d = Path(d)
     for name, action in dict(crash="kill -SEGV $$", quits="exit 1", killed="kill -TERM $$").items():
         (d / name).write_text("#!/bin/sh\nwhile read -r line; do case $line in uci) echo uciok;; isready) echo readyok;; "

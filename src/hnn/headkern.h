@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -16,13 +16,13 @@
   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Generic small head for CHAOTNN1 version-3 nets: W -> L1 (L1-1 + skip) ->
+// Generic small head for STONENN1 version-3 nets: W -> L1 (L1-1 + skip) ->
 // [sqr, crelu] (padded to L2IN) -> L2 -> crelu [, sqr = (h*h)>>7 if SQ2] -> 1 + skip. Integer semantics identical to
 // nnkern::propagate for (16, 32, false); used only for version-3 files (version-1 nets keep the original kernel).
 #pragma once
 #include "nnkern.h"
 
-namespace chaotic::nnk {
+namespace stonefish::nnk {
 
 template <int L1_, int L2_, bool SQ2>
 inline int32_t propagate_g(int W, const int32_t* l1b, const uint8_t* l1w, const int32_t* l2b, const int8_t* w2, int32_t fb,
@@ -31,7 +31,7 @@ inline int32_t propagate_g(int W, const int32_t* l1b, const uint8_t* l1w, const 
     (void)preNnz; (void)preN;  // used by some instruction-set paths only
     alignas(64) int32_t first[L1_];
     const int32_t* in32 = reinterpret_cast<const int32_t*>(x);
-#if defined(CHAOTIC_NN_AVX2)
+#if defined(STONEFISH_NN_AVX2)
     {
         alignas(32) uint16_t nnzBuf[MAX_W / 4 + 16];
         const uint16_t* nnz = preNnz;
@@ -70,7 +70,7 @@ inline int32_t propagate_g(int W, const int32_t* l1b, const uint8_t* l1w, const 
         s[N1 + i] = uint8_t(std::clamp(first[i] >> 6, 0, 127));
     }
     alignas(32) int32_t second[L2_];
-#if defined(CHAOTIC_NN_AVX2)
+#if defined(STONEFISH_NN_AVX2)
     {
         const int32_t* s32 = reinterpret_cast<const int32_t*>(s);
         const __m256i ones = _mm256_set1_epi16(1);
@@ -102,4 +102,4 @@ inline int32_t propagate_g(int W, const int32_t* l1b, const uint8_t* l1w, const 
     return int32_t(int64_t(out) + forward);
 }
 
-}  // namespace chaotic::nnk
+}  // namespace stonefish::nnk

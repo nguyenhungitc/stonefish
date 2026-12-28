@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -29,7 +29,7 @@
 // docs/rules_reference.py, which decides when they disagree. Plain array board, made to be read, not to be fast.
 // Two layers: Position knows only what is on the board and the counters; Game adds the pool, the history and the
 // end of the game.
-namespace chaotic::referee {
+namespace stonefish::referee {
 
 // The constants of the variant (docs/rules.md, sections 6 to 8).
 inline constexpr int OWN_QUIET_LIMIT = 10;   // moves in a row without a reveal or a capture, per side
@@ -155,4 +155,4 @@ private:
     Outcome judge_repetition(Color mover) const;  // None before the third occurrence
 };
 
-}  // namespace chaotic::referee
+}  // namespace stonefish::referee

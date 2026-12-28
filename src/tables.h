@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -20,7 +20,7 @@
 #pragma once
 #include "types.h"
 
-namespace chaotic {
+namespace stonefish {
 
 enum Dir : int { NORTH = 0, SOUTH = 1, EAST = 2, WEST = 3 };  // NORTH = towards rank 9
 
@@ -46,4 +46,4 @@ struct Tables {
 extern Tables T;
 void init_tables();
 
-}  // namespace chaotic
+}  // namespace stonefish

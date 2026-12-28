@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -28,7 +28,7 @@
 #include <cstring>
 #include <sstream>
 
-namespace chaotic {
+namespace stonefish {
 
 const char* START_FEN =
     "xxxxxxxxx/9/1x5x1/x1x1x1x1x/9/9/X1X1X1X1X/1X5X1/9/XXXXXXXXX w R2A2C2P5N2B2K1r2a2c2p5n2b2k1 0 1 0 0 - -";
@@ -618,7 +618,7 @@ void Position::do_move(Move m, StateInfo& st) {
                    (wasChecked || kingRevealed || k == to || touches_king_lines(from, to, k) || (color_of(np) == them && cheb_le2(to, k))) &&
                    king_attacked(us, k);
     }
-#ifdef CHAOTIC_VERIFY_LEGAL
+#ifdef STONEFISH_VERIFY_LEGAL
     if (chk != in_check()) { std::fprintf(stderr, "do_move check mismatch %s\n", fen().c_str()); std::abort(); }
     if (kingOpen != king_attacked(us, kingSq[us])) { std::fprintf(stderr, "do_move open king mismatch %s\n", fen().c_str()); std::abort(); }
     if (!bitboards_ok()) { std::fprintf(stderr, "do_move bitboards mismatch %s\n", fen().c_str()); std::abort(); }
@@ -690,7 +690,7 @@ void Position::undo_move(Move m, const StateInfo& st) {
     urnMean = st.urnMean;
     kingOpen = st.kingOpen;
     lastIrrev = st.lastIrrev;
-#ifdef CHAOTIC_VERIFY_LEGAL
+#ifdef STONEFISH_VERIFY_LEGAL
     if (!bitboards_ok()) { std::fprintf(stderr, "undo_move bitboards mismatch %s\n", fen().c_str()); std::abort(); }
 #endif
 }
@@ -728,7 +728,7 @@ int g_chaseRule = 1;
 
 namespace {
 // ---- Perpetual-chase classification -------------------------------------------------------------
-// The definition is that of docs/rules.md, section 7 (the referee has its own implementation, tools/native/chaotic/chase.cpp). It works on
+// The definition is that of docs/rules.md, section 7 (the referee has its own implementation, tools/native/stonefish/chase.cpp). It works on
 // a board of public positional types: a face-down piece acts as a face-up piece of its start-square
 // role (so a dark advisor or elephant roams freely here, unlike in ordinary move generation). The one on a king square
 // stays DARK there: it neither threatens nor is threatened, but protects in its home palace. home: Position::kingHome.
@@ -1071,4 +1071,4 @@ bool Position::valid(std::string* error) const {
     return true;
 }
 
-}  // namespace chaotic
+}  // namespace stonefish

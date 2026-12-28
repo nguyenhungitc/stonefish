@@ -1,9 +1,9 @@
-# Chaotic contains code from other projects, whose authors keep their copyright
+# Stonefish contains code from other projects, whose authors keep their copyright
 # on the code they wrote:
 #
-# - Mixed, the engine for mixed jieqi of which Chaotic is the version for
-#   chaotic jieqi, and Maskfish, the jieqi engine from which Mixed is derived;
-# - jqe, from which the engine (src/), the referee (tools/native/, tools/chaotic/),
+# - Clownfish, the engine for mixed jieqi of which Stonefish is the version for
+#   chaotic jieqi, and Maskfish, the jieqi engine from which Clownfish is derived;
+# - jqe, from which the engine (src/), the referee (tools/native/, tools/stonefish/),
 #   the tools and the record reading of the trainer (train/records.py) are
 #   derived;
 # - AB-JChess, from which the network evaluator (src/hnn/), the network packer
@@ -16,19 +16,19 @@
 #   features of the network, attacker and victim pairs added into the
 #   accumulator, src/hnn/threats.h, src/hnn/threats.cpp).
 #
-#   Copyright (C) 2026 The Chaotic authors
-#   Copyright (C) 2026 The Mixed authors
+#   Copyright (C) 2026 The Stonefish authors
+#   Copyright (C) 2026 The Clownfish authors
 #   Copyright (C) 2026 The Maskfish authors
 #   Copyright (C) 2026 Devin O'Keefe (jqe)
 #   Copyright (C) The AB-JChess authors
 #   Copyright (C) 2004-2023 The Pikafish developers
 #   Copyright (C) 2004-2025 The Stockfish developers
 #
-# Chaotic is released under the GNU General Public License, version 3 or later
+# Stonefish is released under the GNU General Public License, version 3 or later
 # (see Copying.txt), as are AB-JChess, Pikafish and Stockfish. jqe is released
 # under the MIT License, whose notice is reproduced at the end of this file.
 #
-# Chaotic also follows other projects, without containing their code:
+# Stonefish also follows other projects, without containing their code:
 #
 # - the rules are those of Jieqi as played on the Tiantian app, with the
 #   conventions of Pikafish's Jieqi branch where the published rules are
@@ -43,11 +43,11 @@
 #   network names; tools/sprt.py uses the same generalized SPRT;
 # - tests/reprosearch.py follows Stockfish's tests/reprosearch.sh.
 
-# Authors of Chaotic
-the Chaotic authors (https://github.com/nguyenhungitc/chaotic)
+# Authors of Stonefish
+the Stonefish authors (https://github.com/nguyenhungitc/stonefish)
 
-# Authors of Mixed
-the Mixed authors (https://github.com/nguyenhungitc/mixed)
+# Authors of Clownfish
+the Clownfish authors (https://github.com/nguyenhungitc/clownfish)
 
 # Authors of Maskfish
 the Maskfish authors (https://github.com/nguyenhungitc/maskfish)

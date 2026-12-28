@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -17,7 +17,7 @@
 */
 
 // embedded_net() of a build of a universal binary: the binary embeds the network once and passes it in a memfd
-// whose descriptor is in CHAOTIC_UNIVERSAL_NET_FD (src/universal.cpp). The first call reads it and closes the
+// whose descriptor is in STONEFISH_UNIVERSAL_NET_FD (src/universal.cpp). The first call reads it and closes the
 // descriptor (main() calls it at startup).
 
 #include "embedded.h"
@@ -28,7 +28,7 @@
 #include <unistd.h>
 #include <vector>
 
-namespace chaotic {
+namespace stonefish {
 
 EmbeddedNet embedded_net() {
     static std::vector<uint8_t> buf;
@@ -55,4 +55,4 @@ EmbeddedNet embedded_net() {
     return EmbeddedNet{buf.empty() ? nullptr : buf.data(), buf.size()};
 }
 
-}  // namespace chaotic
+}  // namespace stonefish

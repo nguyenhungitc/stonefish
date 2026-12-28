@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -29,7 +29,7 @@
 #pragma once
 #include "nnkern.h"
 
-namespace chaotic::nnk {
+namespace stonefish::nnk {
 
 struct alignas(64) FastHead {
     int32_t l1b[32];
@@ -41,8 +41,8 @@ struct alignas(64) FastHead {
     int g1, g2;            // int16 grouping of L1 / L2 chunks (1, 2 or 4) valid for every chunk combination
     uint8_t l2plan[4];     // per group of 4 consecutive L2 input chunks: 4 = one int16 sum of 4, 2 = two pair sums,
                            // bit0/bit1 set = pair 0 / pair 1 summed in int16, 0 = singles (all proven at load)
-#if defined(CHAOTIC_NN_SSE) && !defined(__SSSE3__)
-#define CHAOTIC_V128_W16 1
+#if defined(STONEFISH_NN_SSE) && !defined(__SSSE3__)
+#define STONEFISH_V128_W16 1
     // SSE2 (no pmaddubsw): int16 copies of the weights for pmaddwd, [chunk][input pair 0/1][output][2]
     int16_t* l1w16;        // W / 4 chunks x 2 x L1 x 2 (heap, owned)
     alignas(16) int16_t l2w16[16 * 2 * 32 * 2];
@@ -53,7 +53,7 @@ struct alignas(64) FastHead {
 // (s[0..N1-1] = sqr, s[N1..2N1-1] = crelu, rest 0), l1w: [W/4][L1][4].
 inline void fast_head_init(FastHead& H, int L1_, int W, const int32_t* l1b, const uint8_t* l1w, const int32_t* l2b,
                            const int8_t* l2w, int32_t fb, const int8_t* fw) {
-#if defined(CHAOTIC_V128_W16)
+#if defined(STONEFISH_V128_W16)
     delete[] H.l1w16;
 #endif
     std::memset(&H, 0, sizeof H);
@@ -72,7 +72,7 @@ inline void fast_head_init(FastHead& H, int L1_, int W, const int32_t* l1b, cons
     for (int i = 0; i < 16; ++i) { H.fw[i] = fw[ord[i]]; H.fw[16 + i] = fw[16 + ord[i]]; }
     H.fb = fb;
     for (int i = 0; i < 32; ++i) H.fwn[i] = fw[i];
-#if defined(CHAOTIC_V128_W16)
+#if defined(STONEFISH_V128_W16)
     {
         const int8_t* w8 = reinterpret_cast<const int8_t*>(l1w);
         H.l1w16 = new int16_t[std::size_t(W / 4) * 2 * L1_ * 2];
@@ -108,8 +108,8 @@ inline void fast_head_init(FastHead& H, int L1_, int W, const int32_t* l1b, cons
     }
 }
 
-#if defined(CHAOTIC_NN_AVX2)
-#define CHAOTIC_MUB(x, w) _mm256_maddubs_epi16(x, _mm256_load_si256((const __m256i*)(w)))
+#if defined(STONEFISH_NN_AVX2)
+#define STONEFISH_MUB(x, w) _mm256_maddubs_epi16(x, _mm256_load_si256((const __m256i*)(w)))
 
 template <int L1_>
 inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8_t* x, const uint16_t* nnz, int n) {
@@ -118,14 +118,14 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
     const __m256i ones = _mm256_set1_epi16(1);
     __m256i a[NV];
     int i = 0;
-#if defined(CHAOTIC_NN_AVX512) || defined(CHAOTIC_NN_DP256)
+#if defined(STONEFISH_NN_AVX512) || defined(STONEFISH_NN_DP256)
     if (true) {
-#if defined(CHAOTIC_NN_AVX512)
+#if defined(STONEFISH_NN_AVX512)
         // isa 2026-10-30: zmm accumulators (L1 16: one zmm per input, L1 32: two); VNNI: dpbusd = maddubs + madd exactly
         constexpr int NZ = L1_ / 16;
         __m512i z0[NZ], z1[NZ];
         for (int k = 0; k < NZ; ++k) { z0[k] = _mm512_load_si512(H.l1b + 16 * k); z1[k] = _mm512_setzero_si512(); }
-#if defined(CHAOTIC_NN_VNNI)
+#if defined(STONEFISH_NN_VNNI)
         for (; i + 2 <= n; i += 2) {
             const __m512i x0 = _mm512_set1_epi32(in32[nnz[i]]), x1 = _mm512_set1_epi32(in32[nnz[i + 1]]);
             const uint8_t *w0 = l1w + std::size_t(nnz[i]) * CB, *w1 = l1w + std::size_t(nnz[i + 1]) * CB;
@@ -141,7 +141,7 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
         }
 #else
         const __m512i ones5 = _mm512_set1_epi16(1);
-#define CHAOTIC_MUB5(x, w) _mm512_maddubs_epi16(x, _mm512_loadu_si512(w))
+#define STONEFISH_MUB5(x, w) _mm512_maddubs_epi16(x, _mm512_loadu_si512(w))
         if (H.g1 >= 4)
             for (; i + 4 <= n; i += 4) {
                 const __m512i x0 = _mm512_set1_epi32(in32[nnz[i]]), x1 = _mm512_set1_epi32(in32[nnz[i + 1]]),
@@ -149,8 +149,8 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
                 const uint8_t *w0 = l1w + std::size_t(nnz[i]) * CB, *w1 = l1w + std::size_t(nnz[i + 1]) * CB,
                               *w2 = l1w + std::size_t(nnz[i + 2]) * CB, *w3 = l1w + std::size_t(nnz[i + 3]) * CB;
                 for (int k = 0; k < NZ; ++k) {
-                    const __m512i t = _mm512_add_epi16(_mm512_add_epi16(CHAOTIC_MUB5(x0, w0 + 64 * k), CHAOTIC_MUB5(x1, w1 + 64 * k)),
-                                                       _mm512_add_epi16(CHAOTIC_MUB5(x2, w2 + 64 * k), CHAOTIC_MUB5(x3, w3 + 64 * k)));
+                    const __m512i t = _mm512_add_epi16(_mm512_add_epi16(STONEFISH_MUB5(x0, w0 + 64 * k), STONEFISH_MUB5(x1, w1 + 64 * k)),
+                                                       _mm512_add_epi16(STONEFISH_MUB5(x2, w2 + 64 * k), STONEFISH_MUB5(x3, w3 + 64 * k)));
                     z0[k] = _mm512_add_epi32(z0[k], _mm512_madd_epi16(t, ones5));
                 }
             }
@@ -159,14 +159,14 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
                 const __m512i x0 = _mm512_set1_epi32(in32[nnz[i]]), x1 = _mm512_set1_epi32(in32[nnz[i + 1]]);
                 const uint8_t *w0 = l1w + std::size_t(nnz[i]) * CB, *w1 = l1w + std::size_t(nnz[i + 1]) * CB;
                 for (int k = 0; k < NZ; ++k)
-                    z0[k] = _mm512_add_epi32(z0[k], _mm512_madd_epi16(_mm512_add_epi16(CHAOTIC_MUB5(x0, w0 + 64 * k), CHAOTIC_MUB5(x1, w1 + 64 * k)), ones5));
+                    z0[k] = _mm512_add_epi32(z0[k], _mm512_madd_epi16(_mm512_add_epi16(STONEFISH_MUB5(x0, w0 + 64 * k), STONEFISH_MUB5(x1, w1 + 64 * k)), ones5));
             }
         for (; i < n; ++i) {
             const __m512i x0 = _mm512_set1_epi32(in32[nnz[i]]);
             const uint8_t* w0 = l1w + std::size_t(nnz[i]) * CB;
-            for (int k = 0; k < NZ; ++k) z1[k] = _mm512_add_epi32(z1[k], _mm512_madd_epi16(CHAOTIC_MUB5(x0, w0 + 64 * k), ones5));
+            for (int k = 0; k < NZ; ++k) z1[k] = _mm512_add_epi32(z1[k], _mm512_madd_epi16(STONEFISH_MUB5(x0, w0 + 64 * k), ones5));
         }
-#undef CHAOTIC_MUB5
+#undef STONEFISH_MUB5
 #endif
         for (int k = 0; k < NZ; ++k) {
             const __m512i t = _mm512_add_epi32(z0[k], z1[k]);
@@ -180,14 +180,14 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
             const __m256i x0 = _mm256_set1_epi32(in32[nnz[i]]), x1 = _mm256_set1_epi32(in32[nnz[i + 1]]);
             const uint8_t *w0 = l1w + std::size_t(nnz[i]) * CB, *w1 = l1w + std::size_t(nnz[i + 1]) * CB;
             for (int k = 0; k < NV; ++k) {
-                a[k] = CHAOTIC_DP256(a[k], x0, _mm256_load_si256((const __m256i*)(w0 + 32 * k)));
-                b[k] = CHAOTIC_DP256(b[k], x1, _mm256_load_si256((const __m256i*)(w1 + 32 * k)));
+                a[k] = STONEFISH_DP256(a[k], x0, _mm256_load_si256((const __m256i*)(w0 + 32 * k)));
+                b[k] = STONEFISH_DP256(b[k], x1, _mm256_load_si256((const __m256i*)(w1 + 32 * k)));
             }
         }
         for (; i < n; ++i) {
             const __m256i x0 = _mm256_set1_epi32(in32[nnz[i]]);
             const uint8_t* w0 = l1w + std::size_t(nnz[i]) * CB;
-            for (int k = 0; k < NV; ++k) a[k] = CHAOTIC_DP256(a[k], x0, _mm256_load_si256((const __m256i*)(w0 + 32 * k)));
+            for (int k = 0; k < NV; ++k) a[k] = STONEFISH_DP256(a[k], x0, _mm256_load_si256((const __m256i*)(w0 + 32 * k)));
         }
         for (int k = 0; k < NV; ++k) a[k] = _mm256_add_epi32(a[k], b[k]);
 #endif
@@ -202,8 +202,8 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
             const uint8_t *w0 = l1w + std::size_t(nnz[i]) * CB, *w1 = l1w + std::size_t(nnz[i + 1]) * CB,
                           *w2 = l1w + std::size_t(nnz[i + 2]) * CB, *w3 = l1w + std::size_t(nnz[i + 3]) * CB;
             for (int k = 0; k < NV; ++k) {
-                const __m256i t = _mm256_add_epi16(_mm256_add_epi16(CHAOTIC_MUB(x0, w0 + 32 * k), CHAOTIC_MUB(x1, w1 + 32 * k)),
-                                                   _mm256_add_epi16(CHAOTIC_MUB(x2, w2 + 32 * k), CHAOTIC_MUB(x3, w3 + 32 * k)));
+                const __m256i t = _mm256_add_epi16(_mm256_add_epi16(STONEFISH_MUB(x0, w0 + 32 * k), STONEFISH_MUB(x1, w1 + 32 * k)),
+                                                   _mm256_add_epi16(STONEFISH_MUB(x2, w2 + 32 * k), STONEFISH_MUB(x3, w3 + 32 * k)));
                 a[k] = _mm256_add_epi32(a[k], _mm256_madd_epi16(t, ones));
             }
         }
@@ -212,12 +212,12 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
             const __m256i x0 = _mm256_set1_epi32(in32[nnz[i]]), x1 = _mm256_set1_epi32(in32[nnz[i + 1]]);
             const uint8_t *w0 = l1w + std::size_t(nnz[i]) * CB, *w1 = l1w + std::size_t(nnz[i + 1]) * CB;
             for (int k = 0; k < NV; ++k)
-                a[k] = _mm256_add_epi32(a[k], _mm256_madd_epi16(_mm256_add_epi16(CHAOTIC_MUB(x0, w0 + 32 * k), CHAOTIC_MUB(x1, w1 + 32 * k)), ones));
+                a[k] = _mm256_add_epi32(a[k], _mm256_madd_epi16(_mm256_add_epi16(STONEFISH_MUB(x0, w0 + 32 * k), STONEFISH_MUB(x1, w1 + 32 * k)), ones));
         }
     for (; i < n; ++i) {
         const __m256i x0 = _mm256_set1_epi32(in32[nnz[i]]);
         const uint8_t* w0 = l1w + std::size_t(nnz[i]) * CB;
-        for (int k = 0; k < NV; ++k) a[k] = _mm256_add_epi32(a[k], _mm256_madd_epi16(CHAOTIC_MUB(x0, w0 + 32 * k), ones));
+        for (int k = 0; k < NV; ++k) a[k] = _mm256_add_epi32(a[k], _mm256_madd_epi16(STONEFISH_MUB(x0, w0 + 32 * k), ones));
     }
     }
     const int32_t skip = _mm256_extract_epi32(a[NV - 1], 7);
@@ -241,7 +241,7 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
     __m256i acc[4];
     for (int k = 0; k < 4; ++k) acc[k] = _mm256_load_si256((const __m256i*)(H.l2b + 8 * k));
     constexpr int NQ = 2 * L1_ / 16;  // groups of 4 L2 input chunks
-#if defined(CHAOTIC_NN_VNNI)
+#if defined(STONEFISH_NN_VNNI)
     {
         __m512i c0 = _mm512_load_si512(H.l2b), c1 = _mm512_load_si512(H.l2b + 16);
         for (int ch = 0; ch < 4 * NQ; ++ch) {
@@ -255,12 +255,12 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
         acc[2] = _mm512_castsi512_si256(c1); acc[3] = _mm512_extracti64x4_epi64(c1, 1);
     }
     if (false)
-#elif defined(CHAOTIC_NN_DP256)
+#elif defined(STONEFISH_NN_DP256)
     for (int ch = 0; ch < 4 * NQ; ++ch) {
         if (!s32[ch]) continue;
         const __m256i xv = _mm256_set1_epi32(s32[ch]);
         const int8_t* w = H.l2w + ch * 128;
-        for (int k = 0; k < 4; ++k) acc[k] = CHAOTIC_DP256(acc[k], xv, _mm256_load_si256((const __m256i*)(w + 32 * k)));
+        for (int k = 0; k < 4; ++k) acc[k] = STONEFISH_DP256(acc[k], xv, _mm256_load_si256((const __m256i*)(w + 32 * k)));
     }
     if (false)
 #endif
@@ -271,8 +271,8 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
         const int pl = H.l2plan[q];
         if (pl == 4) {
             for (int k = 0; k < 4; ++k) {
-                const __m256i t = _mm256_add_epi16(_mm256_add_epi16(CHAOTIC_MUB(x0, w + 32 * k), CHAOTIC_MUB(x1, w + 128 + 32 * k)),
-                                                   _mm256_add_epi16(CHAOTIC_MUB(x2, w + 256 + 32 * k), CHAOTIC_MUB(x3, w + 384 + 32 * k)));
+                const __m256i t = _mm256_add_epi16(_mm256_add_epi16(STONEFISH_MUB(x0, w + 32 * k), STONEFISH_MUB(x1, w + 128 + 32 * k)),
+                                                   _mm256_add_epi16(STONEFISH_MUB(x2, w + 256 + 32 * k), STONEFISH_MUB(x3, w + 384 + 32 * k)));
                 acc[k] = _mm256_add_epi32(acc[k], _mm256_madd_epi16(t, ones));
             }
         } else {
@@ -281,11 +281,11 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
                 const int8_t* wp = w + p * 256;
                 if (pl >> p & 1) {
                     for (int k = 0; k < 4; ++k)
-                        acc[k] = _mm256_add_epi32(acc[k], _mm256_madd_epi16(_mm256_add_epi16(CHAOTIC_MUB(xs[2 * p], wp + 32 * k), CHAOTIC_MUB(xs[2 * p + 1], wp + 128 + 32 * k)), ones));
+                        acc[k] = _mm256_add_epi32(acc[k], _mm256_madd_epi16(_mm256_add_epi16(STONEFISH_MUB(xs[2 * p], wp + 32 * k), STONEFISH_MUB(xs[2 * p + 1], wp + 128 + 32 * k)), ones));
                 } else {
                     for (int k = 0; k < 4; ++k) {
-                        acc[k] = _mm256_add_epi32(acc[k], _mm256_madd_epi16(CHAOTIC_MUB(xs[2 * p], wp + 32 * k), ones));
-                        acc[k] = _mm256_add_epi32(acc[k], _mm256_madd_epi16(CHAOTIC_MUB(xs[2 * p + 1], wp + 128 + 32 * k), ones));
+                        acc[k] = _mm256_add_epi32(acc[k], _mm256_madd_epi16(STONEFISH_MUB(xs[2 * p], wp + 32 * k), ones));
+                        acc[k] = _mm256_add_epi32(acc[k], _mm256_madd_epi16(STONEFISH_MUB(xs[2 * p + 1], wp + 128 + 32 * k), ones));
                     }
                 }
             }
@@ -303,8 +303,8 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
     const int64_t forward = int64_t(skip) * (600 * 16) / (127 * 64);
     return int32_t(int64_t(out) + forward);
 }
-#undef CHAOTIC_MUB
-#elif defined(CHAOTIC_NN_V128)
+#undef STONEFISH_MUB
+#elif defined(STONEFISH_NN_V128)
 // 128-bit version (SSE2 / SSSE3 / NEON / dotprod): exact 4-byte dot products per output, natural output order.
 template <int L1_>
 inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8_t* x, const uint16_t* nnz, int n) {
@@ -314,7 +314,7 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
     I32 a[NV], b[NV];
     for (int k = 0; k < NV; ++k) { a[k] = ld32(H.l1b + 4 * k); b[k] = zero32(); }
     int i = 0;
-#if defined(CHAOTIC_V128_W16)
+#if defined(STONEFISH_V128_W16)
     // SSE2: per input chunk two pmaddwd per 4 outputs on the int16 weight copy (x pairs broadcast as int16)
     for (; i < n; ++i) {
         const uint32_t v = uint32_t(in32[nnz[i]]);
@@ -326,7 +326,7 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
                                                          _mm_madd_epi16(p1, _mm_loadu_si128((const __m128i*)(w + 2 * L1_ + 8 * k)))));
     }
 #endif
-#if defined(CHAOTIC_V128_MUB)
+#if defined(STONEFISH_V128_MUB)
     // int16 grouping of 4 / 2 inputs (load-time proof H.g1, as the AVX2 kernel), one widening add per group
     if (H.g1 >= 4)
         for (; i + 4 <= n; i += 4) {
@@ -370,7 +370,7 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
     const int32_t* s32 = reinterpret_cast<const int32_t*>(s);
     I32 c[8];
     for (int k = 0; k < 8; ++k) c[k] = ld32(H.l2b + 4 * k);
-#if defined(CHAOTIC_V128_MUB)
+#if defined(STONEFISH_V128_MUB)
     for (int q = 0; q < 2 * L1_ / 16; ++q) {  // groups of 4 L2 input chunks, int16 grouping per H.l2plan (load-time proof)
         if (!(s32[4 * q] | s32[4 * q + 1] | s32[4 * q + 2] | s32[4 * q + 3])) continue;
         const int8_t* w = H.l2w + q * 512;
@@ -394,7 +394,7 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
             }
         }
     }
-#elif defined(CHAOTIC_V128_W16)
+#elif defined(STONEFISH_V128_W16)
     for (int ch = 0; ch < 2 * L1_ / 4; ++ch) {
         const uint32_t v = uint32_t(s32[ch]);
         if (!v) continue;
@@ -421,4 +421,4 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
 }
 #endif
 
-}  // namespace chaotic::nnk
+}  // namespace stonefish::nnk

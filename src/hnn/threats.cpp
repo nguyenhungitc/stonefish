@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -26,7 +26,7 @@
 #endif
 
 // Portable fallbacks of the bit instructions used below, for targets without BMI1 / LZCNT / BMI2 (PEXT is used only
-// with CHAOTIC_PEXT on a BMI2 target, as in bitboard.h).
+// with STONEFISH_PEXT on a BMI2 target, as in bitboard.h).
 #if !defined(__BMI__)
 static inline unsigned thr_tzcnt_u32(unsigned x) { return x ? unsigned(__builtin_ctz(x)) : 32u; }
 static inline unsigned thr_blsr_u32(unsigned x) { return x & (x - 1u); }
@@ -42,7 +42,7 @@ static inline unsigned thr_bzhi_u32(unsigned x, unsigned n) { n &= 0xFFu; return
 #define _bzhi_u32 thr_bzhi_u32
 #endif
 
-namespace chaotic::thr {
+namespace stonefish::thr {
 
 int DIMS = 0;
 uint32_t E[NCODE][NUM_SQ][NUM_SQ];
@@ -355,18 +355,18 @@ int active(const Piece* b, int p, uint32_t* idx) {
     return k;
 }
 
-}  // namespace chaotic::thr
+}  // namespace stonefish::thr
 
 // =====================================================================================================================
 // Gen3: bitboard-input generator (gen_move_bb). The same tuple multiset as gen_move_ref (tests/threat_test.cpp).
 //  - no AVX2 rebuild of occupancy / kind sets / K[] from the board: the caller passes Position's incremental bitboards
 //  - first / second blockers of the 4 rays: rank occupancy by shift, file occupancy by one multiply (by PEXT with
-//    CHAOTIC_PEXT), then tzcnt / lzcnt on the line occupancy
+//    STONEFISH_PEXT), then tzcnt / lzcnt on the line occupancy
 //  - incoming attackers (rook / cannon via the blocker squares, leapers via masks, soldiers via SoldierFrom-like masks)
 //    are collected into one 128-bit set, then emitted (avg ~1 attacker instead of 12 branchless checks x 2 emits)
 //  - role tests are bit tests on the role sets (no K[] array)
 // =====================================================================================================================
-namespace chaotic::thr {
+namespace stonefish::thr {
 namespace {
 using BB = Bitboard;
 BB SQB[128];                     // square masks (index 95 = sentinel -> bit 95, never set in any set)
@@ -451,7 +451,7 @@ struct Gen3 {
     inline void scan(int s, int (&f1)[4], int (&f2)[4]) {
         const int f = file_of(s), r = rank_of(s);
         const uint32_t ro = uint32_t(occ >> (9 * r)) & 0x1FFu & ~(1u << f);
-#if defined(CHAOTIC_PEXT) && defined(__BMI2__)  // as BB::scan4: PEXT only where it is fast
+#if defined(STONEFISH_PEXT) && defined(__BMI2__)  // as BB::scan4: PEXT only where it is fast
         const uint64_t lo = uint64_t(occ), hi = uint64_t(occ >> 64);
         const uint32_t fo = (uint32_t(_pext_u64(lo, FLO[f])) | (uint32_t(_pext_u64(hi, FHI[f])) << FNLO[f])) & ~(1u << r);
 #else  // the file's bits by one multiply: file f = bits f + 9 i of occ; i < 8 in the low word, 8 and 9 above
@@ -587,4 +587,4 @@ int gen_move_bb(const Piece* b0, const BBIn& in, Move m, uint32_t* out, Piece* a
     return g.n;
 }
 void init_bb3() { init3(); }
-}  // namespace chaotic::thr
+}  // namespace stonefish::thr

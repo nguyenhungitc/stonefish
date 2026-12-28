@@ -10,7 +10,7 @@
     <h2>Engines</h2>
     <div class="grid">
       <label class="wide">Repository
-        <input name="repo" value="{{ v.repo }}" placeholder="https://github.com/owner/chaotic, owner/repo or a local path">
+        <input name="repo" value="{{ v.repo }}" placeholder="https://github.com/owner/stonefish, owner/repo or a local path">
       </label>
       <label>Test branch / tag / commit
         <input name="new_ref" value="{{ v.new_ref }}" required autofocus placeholder="my-patch">
@@ -33,7 +33,7 @@
         <input name="base_options" value="{{ v.base_options }}" class="mono">
       </label>
       <label>Test build options (CMake -D)
-        <input name="new_make" value="{{ v.new_make }}" placeholder="CHAOTIC_LTO=ON" class="mono">
+        <input name="new_make" value="{{ v.new_make }}" placeholder="STONEFISH_LTO=ON" class="mono">
       </label>
       <label class="base-side">Base build options (CMake -D)
         <input name="base_make" value="{{ v.base_make }}" class="mono">

@@ -1,4 +1,4 @@
-# Documentation of Chaotic
+# Documentation of Stonefish
 
 In chaotic jieqi all 32 pieces, the kings among them, are shuffled face down into one pool. A revealed piece belongs to the side of its colour, a king's palace is wherever it is revealed, and
 capturing a face-down piece can hit the enemy king (an instant win) or one's own (an instant loss).
@@ -11,8 +11,8 @@ capturing a face-down piece can hit the enemy king (an instant win) or one's own
 | [`sample_games.jsonl`](sample_games.jsonl) | 215 sample games |
 | [`engine.md`](engine.md) | How the engine deals with hidden kings, the shared pool and the counters |
 
-When anything disagrees, `rules_reference.py` decides. To check it against the cases and the games: `python3 docs/rules_reference.py --perft`. `tests/chaotic_referee.py` compares the C++ referee with it,
-`tests/chaotic_uci.py` the engine.
+When anything disagrees, `rules_reference.py` decides. To check it against the cases and the games: `python3 docs/rules_reference.py --perft`. `tests/stonefish_referee.py` compares the C++ referee with it,
+`tests/stonefish_uci.py` the engine.
 
 ## Fields of a case
 

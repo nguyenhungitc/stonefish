@@ -1,10 +1,10 @@
-"""Reads and writes the HNN net file (CHAOTNN1, src/hnn/hnnue.h) as float weights, with numpy only.
+"""Reads and writes the HNN net file (STONENN1, src/hnn/hnnue.h) as float weights, with numpy only.
 
 The trainer (train.py) exports its weights by rounding them to the file's integer scales; read() divides by the same
 scales, so read() then write() gives back the same bytes, and a net trained from what read() returns starts exactly
 from the net of the file (train.py --init NET.hnn or NET.nnue). The versions the engine reads (src/hnn/hnnue.cpp):
 1 (standard head L1 16, L2 32) and 3 (other heads: L1 16|32, L2 32|64, squared L2), either one with or without the
-threat features of a CHAOTTH1 trailer ("CHAOTTH1", <4I dims Wt 0 0, int8 rows dims x Wt; train/threats.py).
+threat features of a STONETH1 trailer ("STONETH1", <4I dims Wt 0 0, int8 rows dims x Wt; train/threats.py).
 
   d = read("best.hnn")   # dict: version, W, scheme, L1, L2, sq2, ft_bias, ft, l1w, l1b, l2w, l2b, ow, ob,
                          #       thr_w (threat rows (dims, Wt), or None)
@@ -14,10 +14,10 @@ import struct
 
 import numpy as np
 
-MAGIC = b"CHAOTNN1"
+MAGIC = b"STONENN1"
 NPSQT = 16
 NST = 16
-THR_MAGIC = b"CHAOTTH1"
+THR_MAGIC = b"STONETH1"
 THR_DIMS = 91687  # threats.DIMS (kept here so that this file needs numpy only)
 
 
@@ -33,7 +33,7 @@ def l2_inputs(l1):
 def read(path):
     b = open(path, "rb").read()
     if b[:8] != MAGIC:
-        raise ValueError(f"{path}: not a raw HNN net (CHAOTNN1); decompress a .nnue first (tools/hnn/chaotic_netpack d)")
+        raise ValueError(f"{path}: not a raw HNN net (STONENN1); decompress a .nnue first (tools/hnn/stonefish_netpack d)")
     version, W, nf, scheme, npsqt, nst, l1, l2 = struct.unpack_from("<8I", b, 8)
     if version not in (1, 3) or npsqt != NPSQT or nst != NST or scheme not in (0, 1) or nf != nfeat(scheme):
         raise ValueError(f"{path}: unsupported HNN header (version {version}, W {W}, scheme {scheme})")

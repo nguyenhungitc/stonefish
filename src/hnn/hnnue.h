@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -35,9 +35,9 @@
 // first Wt lanes of the accumulator (no PSQT). A move's attack changes are generated from the bitboards before it
 // (make_delta) and applied with the move's piece-square changes (update); a refresh adds all active rows.
 //
-// File "CHAOTNN1": 8-byte magic, <8I version(1) W nfeat inputScheme(0|1) npsqt(16) nstacks(16) l1(16) l2(32),
+// File "STONENN1": 8-byte magic, <8I version(1) W nfeat inputScheme(0|1) npsqt(16) nstacks(16) l1(16) l2(32),
 // then int16 ftB[W], int16 ftW[nfeat][W], int32 psqt[nfeat][16], then the 16 layer stacks (see load); then, for a
-// net with threat features, the trailer "CHAOTTH1", <4I dims (thr::DIMS) Wt 0 0, int8 rows[dims][Wt] (Wt a multiple
+// net with threat features, the trailer "STONETH1", <4I dims (thr::DIMS) Wt 0 0, int8 rows[dims][Wt] (Wt a multiple
 // of 32 up to W).
 #pragma once
 #include "position.h"
@@ -47,7 +47,7 @@
 #include <cstdint>
 #include <string>
 
-namespace chaotic::hnn {
+namespace stonefish::hnn {
 
 constexpr int MAX_W = 1024, NPSQT = 16;
 
@@ -80,9 +80,9 @@ int threat_width();  // their row width Wt (0 without them)
 void refresh_nocache(const Position& pos, Acc& acc);
 
 bool is_hnn_file(const std::string& path);
-bool load(const std::string& path, std::string* error);  // raw .hnn or a CHAOTNL1/CHAOTNZ1 compressed net
+bool load(const std::string& path, std::string* error);  // raw .hnn or a STONENL1/STONENZ1 compressed net
 bool load_buffer(const uint8_t* data, std::size_t size, std::string* error);  // same, from memory
-// Last successful load: container ("raw", "CHAOTNL1", "CHAOTNZ1"), file bytes, decoded bytes, decode time (ms).
+// Last successful load: container ("raw", "STONENL1", "STONENZ1"), file bytes, decoded bytes, decode time (ms).
 struct LoadInfo { std::string fmt = "raw"; std::size_t fileBytes = 0, rawBytes = 0; double decodeMs = 0; std::string rawMd5; };  // rawMd5: of the decoded bytes
 const LoadInfo& last_load();
 void unload();
@@ -111,4 +111,4 @@ Value evaluate(const Acc& acc, Color stm);
 constexpr int BASE_MAX = 32000;
 int evaluate_base(const Acc& acc, Color stm);
 
-}  // namespace chaotic::hnn
+}  // namespace stonefish::hnn

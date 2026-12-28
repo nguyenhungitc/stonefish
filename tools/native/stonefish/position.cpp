@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -16,13 +16,13 @@
   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include "chaotic/referee.hpp"
+#include "stonefish/referee.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
 
-namespace chaotic::referee {
+namespace stonefish::referee {
 namespace {
 constexpr std::string_view LETTERS = ".KRACPNBX";  // in the order of Kind
 
@@ -182,4 +182,4 @@ std::uint64_t perft_roles(const Position& position, int depth) {
     return paths;
 }
 
-}  // namespace chaotic::referee
+}  // namespace stonefish::referee

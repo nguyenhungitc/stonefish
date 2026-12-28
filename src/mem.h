@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -27,12 +27,12 @@
 
 // Aligned blocks for the HNN evaluator (src/hnn/). The size is rounded up to a multiple of the alignment, which
 // C11 requires of aligned_alloc.
-inline void* chaotic_aligned_alloc(std::size_t align, std::size_t size) {
+inline void* stonefish_aligned_alloc(std::size_t align, std::size_t size) {
     return std::aligned_alloc(align, (size ? size + align - 1 : align) / align * align);
 }
-inline void chaotic_aligned_free(void* p) { std::free(p); }
+inline void stonefish_aligned_free(void* p) { std::free(p); }
 
-namespace chaotic {
+namespace stonefish {
 
 // Zeroed block of at least `bytes`, aligned to 64. A block of half a megabyte or more is aligned to 2 MB, padded to a
 // multiple of 2 MB and offered to the kernel as transparent huge pages (Linux keeps them in "madvise" mode by
@@ -52,4 +52,4 @@ inline void* alloc_large(std::size_t bytes) {
     return p;
 }
 
-}  // namespace chaotic
+}  // namespace stonefish

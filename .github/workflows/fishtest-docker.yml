@@ -1,11 +1,11 @@
 # Builds the Docker image of fishtest/ and pushes it to Docker Hub whenever
-# fishtest or what it runs (tools/match.py, tools/sprt.py and the referee, tools/chaotic and tools/native) changes on
+# fishtest or what it runs (tools/match.py, tools/sprt.py and the referee, tools/stonefish and tools/native) changes on
 # the branch pro (started by hand on another branch, it stops at once).
 #
 # Repository settings (Settings > Secrets and variables > Actions):
 #   secret    DOCKERHUB_TOKEN     Docker Hub access token (Account settings > Personal access tokens, Read Write & Delete)
 #   variable  DOCKERHUB_USERNAME  optional, Docker Hub user name (default: nguyenhungitc)
-#   variable  DOCKERHUB_IMAGE     optional, image name (default: <DOCKERHUB_USERNAME>/chaotic-fishtest)
+#   variable  DOCKERHUB_IMAGE     optional, image name (default: <DOCKERHUB_USERNAME>/stonefish-fishtest)
 #
 # The image is multi-platform, linux/amd64 and linux/arm64: each is built and checked on a runner of its own
 # architecture (no emulation), pushed by digest, and the two are joined into one manifest list, tagged latest.
@@ -23,9 +23,9 @@ on:
       - "!fishtest/**/*.md"
       - "tools/match.py"
       - "tools/sprt.py"
-      - "tools/chaotic/**"
+      - "tools/stonefish/**"
       - "tools/native/**"
-      - "nets/chaotic.nnue"
+      - "nets/stonefish.nnue"
       - ".github/workflows/fishtest-docker.yml"
   workflow_dispatch:
 
@@ -38,7 +38,7 @@ permissions:
 
 env:
   DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || 'nguyenhungitc' }}
-  IMAGE: ${{ vars.DOCKERHUB_IMAGE || format('{0}/chaotic-fishtest', vars.DOCKERHUB_USERNAME || 'nguyenhungitc') }}
+  IMAGE: ${{ vars.DOCKERHUB_IMAGE || format('{0}/stonefish-fishtest', vars.DOCKERHUB_USERNAME || 'nguyenhungitc') }}
 
 jobs:
   build:
@@ -76,7 +76,7 @@ jobs:
       - name: Check the Python code
         run: |
           python3 -m pip install --quiet -r fishtest/requirements.txt
-          python3 -m py_compile fishtest/*.py tools/match.py tools/sprt.py tools/chaotic/*.py
+          python3 -m py_compile fishtest/*.py tools/match.py tools/sprt.py tools/stonefish/*.py
           python3 fishtest/stats.py > /dev/null
 
       - uses: docker/setup-buildx-action@v3
@@ -123,9 +123,9 @@ jobs:
       - name: The image compiles the engine
         run: |
           docker run --rm -v "$PWD":/src:ro --entrypoint sh fishtest:test -c '
-            cmake -S /src -B /tmp/b -DCMAKE_BUILD_TYPE=Release -DCHAOTIC_EMBED_NET=OFF > /dev/null &&
-            cmake --build /tmp/b -j"$(nproc)" --target chaotic > /dev/null &&
-            printf "compiler\nposition startpos\nperft 3\nquit\n" | /tmp/b/chaotic' | tee perft.log
+            cmake -S /src -B /tmp/b -DCMAKE_BUILD_TYPE=Release -DSTONEFISH_EMBED_NET=OFF > /dev/null &&
+            cmake --build /tmp/b -j"$(nproc)" --target stonefish > /dev/null &&
+            printf "compiler\nposition startpos\nperft 3\nquit\n" | /tmp/b/stonefish' | tee perft.log
           grep -q '^perft 3 119536 ' perft.log
 
       - uses: docker/login-action@v3

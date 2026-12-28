@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -17,7 +17,7 @@
 */
 
 // The network evaluation: the HNN evaluator of src/hnn/ (hnnue.h: inputs, head and file format), trained by
-// train/train.py. EvalFile takes a raw CHAOTNN1 net (.hnn) or a CHAOTNL1 / CHAOTNZ1 compressed one (.nnue),
+// train/train.py. EvalFile takes a raw STONENN1 net (.hnn) or a STONENL1 / STONENZ1 compressed one (.nnue),
 // recognised by its magic. Without a net the search uses the classical evaluation (eval.h).
 #pragma once
 #include "hnn/hnnue.h"
@@ -25,7 +25,7 @@
 
 #include <string>
 
-namespace chaotic::nnue {
+namespace stonefish::nnue {
 
 struct Accumulator {
     hnn::Acc hnn;  // int16 accumulators, PSQT, material and quiet count
@@ -56,4 +56,4 @@ int evaluate_base(const Accumulator& acc, Color stm);
 Value value_at(int base, int quiet);
 Value evaluate(const Position& pos);  // full refresh; for tools and the root
 
-}  // namespace chaotic::nnue
+}  // namespace stonefish::nnue

@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -19,7 +19,7 @@
 #pragma once
 #include "position.h"
 
-namespace chaotic {
+namespace stonefish {
 
 // Indexed by PieceType (DARK unused). Constant: Position keeps the mean value of the urn (urnMean) from it.
 extern const int PieceValue[9];
@@ -47,4 +47,4 @@ extern EvalWeights g_evalWeights;
 Value classical_eval(const Position& pos);   // side-to-move perspective
 Value evaluate(const Position& pos);         // the network if one is loaded, otherwise classical
 
-}  // namespace chaotic
+}  // namespace stonefish

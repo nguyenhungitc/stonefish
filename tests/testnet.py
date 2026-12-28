@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The test network: a fixed HNN net (raw CHAOTNN1, width 256, the standard head) made from
+"""The test network: a fixed HNN net (raw STONENN1, width 256, the standard head) made from
 a seeded generator, so that the bench signature does not depend on the published network.
 Its PSQT holds piece values and its other weights are small pseudo-random integers: it plays like a material
 counter with noise, which is enough to exercise every part of the evaluator and the search.
@@ -20,9 +20,9 @@ import sys
 W, PIECES, URNS, PALACES = 256, 16 * 90, 32, 2 * 56
 L1, L2, L2IN, NST = 16, 32, 32, 16
 VALUES = {2: 943, 3: 438, 4: 168, 5: 190, 6: 491, 7: 101, 8: 330}  # R N B A C P (as the trainer starts), face-down
-TESTNET_SHA256 = "f3e17b0d2b6d9bc28f132f3ae6f8bad2e21ea86b378be2b0543e5881bff2f29c"
+TESTNET_SHA256 = "0e0c733dfbcbf97666a8f38dc8d543b0bd13d14eb1603a5b28fb66711a3a0e64"
 THR_DIMS, THR_WT, THR_BLOCK = 91687, 96, 997
-TESTNET_THREATS_SHA256 = "379e9781081efd1837b0bdfff8fcc118ccdf958c3247ad51555fdd27e199db18"
+TESTNET_THREATS_SHA256 = "3fb8e2a1cad2903f7ce212c459ecd90f2aac185a67b90a6d0ed4438609647136"
 
 
 def lcg(seed):
@@ -40,7 +40,7 @@ def build(palaces=False):
         span = hi - lo + 1
         return [lo + next(g) % span for _ in range(n)]
 
-    out = [b"CHAOTNN1", struct.pack("<8I", 1, W, nfeat, int(palaces), 16, NST, L1, L2)]
+    out = [b"STONENN1", struct.pack("<8I", 1, W, nfeat, int(palaces), 16, NST, L1, L2)]
     out.append(struct.pack(f"<{W}h", *ints(W, -20, 100)))
     out.append(struct.pack(f"<{nfeat * W}h", *ints(nfeat * W, -12, 12)))
     psqt = []
@@ -71,13 +71,13 @@ def build(palaces=False):
 
 
 def threat_trailer():
-    """"CHAOTTH1", <4I dims Wt 0 0, then int8 rows dims x Wt: a block of THR_BLOCK pseudo-random values in [-8, 8]
+    """"STONETH1", <4I dims Wt 0 0, then int8 rows dims x Wt: a block of THR_BLOCK pseudo-random values in [-8, 8]
     repeated (THR_BLOCK is prime, so each row starts at another place of the block)."""
     g = lcg(20261130)
     block = bytes((next(g) % 17 - 8) & 0xFF for _ in range(THR_BLOCK))
     n = THR_DIMS * THR_WT
     rows = (block * (n // THR_BLOCK + 1))[:n]
-    return b"CHAOTTH1" + struct.pack("<4I", THR_DIMS, THR_WT, 0, 0) + rows
+    return b"STONETH1" + struct.pack("<4I", THR_DIMS, THR_WT, 0, 0) + rows
 
 
 def main():

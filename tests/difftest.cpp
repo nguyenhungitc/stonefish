@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -16,10 +16,10 @@
   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Differential test: the engine's rules (Position) against the referee of chaotic jieqi (tools/native/chaotic/), which is
+// Differential test: the engine's rules (Position) against the referee of chaotic jieqi (tools/native/stonefish/), which is
 // written independently.
 //
-//   chaotic_difftest [GAMES] [SEED]
+//   stonefish_difftest [GAMES] [SEED]
 //
 //  - GAMES random games, half of them from random positions and with moves back and forth: at every position the
 //    legal moves, safe(), the checks, the threats of the chase rule, the counters, the fen (also those of the two
@@ -31,7 +31,7 @@
 #include "position.h"
 #include "search.h"
 
-#include <chaotic/referee.hpp>
+#include <stonefish/referee.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -42,7 +42,7 @@
 #include <string>
 #include <vector>
 
-using namespace chaotic;
+using namespace stonefish;
 
 namespace {
 

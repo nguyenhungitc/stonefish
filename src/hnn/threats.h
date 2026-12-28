@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -38,7 +38,7 @@
 
 #include <cstdint>
 
-namespace chaotic::thr {
+namespace stonefish::thr {
 
 constexpr int NCODE = 14;
 constexpr int MAX_ACTIVE = 192;   // active features of one perspective
@@ -95,4 +95,4 @@ int gen_all(const Piece* b, uint32_t* out);
 // Active feature indices of perspective p.
 int active(const Piece* b, int p, uint32_t* idx);
 
-}  // namespace chaotic::thr
+}  // namespace stonefish::thr

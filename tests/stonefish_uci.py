@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The engine through UCI against docs/: python3 tests/chaotic_uci.py BIN
+"""The engine through UCI against docs/: python3 tests/stonefish_uci.py BIN
 
 - every case of docs/test_cases.json and every sample game: after each move the engine's fen (`d`) and legal moves
   (`moves`) are those of docs/rules_reference.py, which decides when anything disagrees; refused moves are refused;
@@ -9,7 +9,7 @@
   be given), the 80th quiet move that leaves the king open, the 10-move limit.
 
 The engine refuses a pool with more kings than there are face-down pieces, which some cases ("artificial") have: they are
-counted and left out. In chaotic/27 the letter of the last move leaves two hidden kings under one face-down piece; the
+counted and left out. In 27 the letter of the last move leaves two hidden kings under one face-down piece; the
 engine refuses that letter.
 No network is needed. Python standard library only.
 """
@@ -60,7 +60,7 @@ class Engine:
         lines = []
         while (line := self.p.stdout.readline().rstrip("\n")) != "readyok":
             if not line and self.p.poll() is not None:
-                sys.exit(f"chaotic_uci: the engine ended after {commands}")
+                sys.exit(f"stonefish_uci: the engine ended after {commands}")
             lines.append(line)
         return lines
 
@@ -70,7 +70,7 @@ class Engine:
         score = None
         while not (line := self.p.stdout.readline()).startswith("bestmove"):
             if not line:
-                sys.exit("chaotic_uci: the engine ended during a search")
+                sys.exit("stonefish_uci: the engine ended during a search")
             if m := re.search(r" score (\w+ -?\d+) ", line):
                 score = m[1]
         return line.split()[1], score
@@ -163,7 +163,7 @@ def main():
         failures.append(f"exit code {engine.p.returncode}")
     for why in failures[:20]:
         print("FAIL", why)
-    print(f"chaotic_uci: {len(failures)} failures")
+    print(f"stonefish_uci: {len(failures)} failures")
     return 1 if failures else 0
 
 

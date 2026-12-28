@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SPSA tuning of Chaotic search parameters with refereed duplicate pairs.
+"""SPSA tuning of Stonefish search parameters with refereed duplicate pairs.
 
 Each iteration draws a random sign vector D, plays one duplicate pair (same seeded deal,
 colours swapped) between theta + c_k*D and theta - c_k*D, and moves theta along D by the
@@ -8,7 +8,7 @@ A = 10% of the iterations); c_end / r_end set the final perturbation and learnin
 with a_end = r_end * c_end^2. Workers update theta asynchronously under a lock.
 
 Example:
-  python3 tools/spsa.py --binary build/chaotic --net nets/chaotic.nnue \
+  python3 tools/spsa.py --binary build/stonefish --net nets/stonefish.nnue \
       --iters 10000 --movetime 40 --concurrency 4 --out runs/spsa-1
 """
 import argparse
@@ -94,7 +94,7 @@ def main():
     lo = {n: spins[n][1] for n in names}
     hi = {n: spins[n][2] for n in names}
 
-    rules = M.ChaoticRules()
+    rules = M.StonefishRules()
     lock = threading.Lock()
     counter = [k_done]
     log = (out / "log.jsonl").open("a")

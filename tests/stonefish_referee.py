@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Checks the C++ referee of chaotic jieqi (tools/native/chaotic) against docs/rules_reference.py, which decides:
+"""Checks the C++ referee of chaotic jieqi (tools/native/stonefish) against docs/rules_reference.py, which decides:
 
-  python3 tests/chaotic_referee.py [LIBRARY] [--games 1000] [--loops 20000] [--boards 10000] [--seed 1] [--jobs 4]
+  python3 tests/stonefish_referee.py [LIBRARY] [--games 1000] [--loops 20000] [--boards 10000] [--seed 1] [--jobs 4]
 
   - docs/test_cases.json and docs/sample_games.jsonl;
   - perft with every face-down piece as the piece of its start square: 50 / 2,488 / 119,536;
@@ -11,7 +11,7 @@
   - repeated loops from random positions: the same verdict. Every ending of repetition must occur, for both sides;
   - random boards: the same threatened pieces under the chase rule.
 
-LIBRARY defaults to CHAOTIC_NATIVE_LIBRARY or build/lib. Python standard library only.
+LIBRARY defaults to STONEFISH_NATIVE_LIBRARY or build/lib. Python standard library only.
 """
 import argparse
 from collections import Counter
@@ -24,7 +24,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "docs")]
 import rules_reference as ref  # noqa: E402
-from chaotic.referee import ChaoticGame, ChaoticRules, RefereeError, Verdict, Viewer  # noqa: E402
+from stonefish.referee import StonefishGame, StonefishRules, RefereeError, Verdict, Viewer  # noqa: E402
 
 VIEWERS = (("all", Viewer.REFEREE), (1, Viewer.RED), (2, Viewer.BLACK), (None, Viewer.SPECTATOR))
 START = ref.START
@@ -84,7 +84,7 @@ def compare(rules_game, g):
 def play_both(rules, fen, moves):
     """Play a line in both; (difference or None, reference game, whether the last move was accepted)."""
     g, accepted = ref.Game(fen), True
-    with ChaoticGame(rules, fen) as game:
+    with StonefishGame(rules, fen) as game:
         for i, move in enumerate([None] + moves):
             if move is not None:
                 accepted = g.play(move)
@@ -114,7 +114,7 @@ def documents(rules):
     for i, line in enumerate((ROOT / "docs/sample_games.jsonl").read_text(encoding="utf-8").splitlines(), 1):
         total += 1
         game = json.loads(line)
-        with ChaoticGame(rules, game["start"]) as g:  # straight against the file, without the reference
+        with StonefishGame(rules, game["start"]) as g:  # straight against the file, without the reference
             for move, legal in zip(game["moves"].split(), game["legal"]):
                 if len(g.legal_moves()) != legal or g.play(move) is not Verdict.ACCEPTED:
                     failures.append(f"sample game {i}: {move}")
@@ -131,11 +131,11 @@ def refusals(rules):
     failures = []
     for name, fen in BAD_FENS.items():
         try:
-            ChaoticGame(rules, fen).close()
+            StonefishGame(rules, fen).close()
             failures.append(f"FEN accepted: {name}")
         except RefereeError:
             pass
-    with ChaoticGame(rules) as g:
+    with StonefishGame(rules) as g:
         for text, verdict in (("", Verdict.BAD_TEXT), ("a0", Verdict.BAD_TEXT), ("a0a1RRR", Verdict.BAD_TEXT),
                               ("j0a1R", Verdict.BAD_TEXT), ("a0a:R", Verdict.BAD_TEXT), ("é0a1", Verdict.BAD_TEXT),
                               ("a0a1", Verdict.BAD_LETTERS), ("a0a1RR", Verdict.BAD_LETTERS),
@@ -206,7 +206,7 @@ def random_games(rules, rng, count, tally):
         repetitive = n % 2 == 1
         fen = random_fen(rng) if repetitive else None
         g, last = ref.Game(fen), {}
-        with ChaoticGame(rules, fen) as game:
+        with StonefishGame(rules, fen) as game:
             while not g.outcome:
                 if why := compare(game, g):
                     return f"random game from {fen}, {' '.join(g.moves)}: {why}"
@@ -266,7 +266,7 @@ def loops(rules, rng, count, tally):
             start = " ".join(fields)
             fields[0], fields[1] = fen.split()[:2]
             g = ref.Game(start)
-            with ChaoticGame(rules, start) as game:
+            with StonefishGame(rules, start) as game:
                 for move in line:
                     accepted = g.play(move)
                     if (game.play(move) is Verdict.ACCEPTED) != accepted:
@@ -295,7 +295,7 @@ def boards(rules, rng, count, tally):
 def work(task):
     kind, library, seed, count = task
     tally = Counter()
-    why = globals()[kind](ChaoticRules(library), random.Random(f"{kind}-{seed}"), count, tally)
+    why = globals()[kind](StonefishRules(library), random.Random(f"{kind}-{seed}"), count, tally)
     return kind, count, why, tally
 
 
@@ -308,13 +308,13 @@ def main():
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--jobs", type=int, default=4)
     args = p.parse_args()
-    rules, failures = ChaoticRules(args.library), []
+    rules, failures = StonefishRules(args.library), []
 
     for name, check in (("cases and sample games", documents), ("refused FENs and moves", refusals)):
         total, bad = check(rules)
         print(f"{name}: {total}, {len(bad)} failed")
         failures += bad
-    with ChaoticGame(rules) as g:
+    with StonefishGame(rules) as g:
         perft = [g.perft(d) for d in (1, 2, 3)]
     print("perft", *perft)
     if perft != [50, 2488, 119536]:

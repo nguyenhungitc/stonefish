@@ -9,7 +9,7 @@
     {% for n in nets %}
       <tr>
         <td class="mono"><a href="{{ url_for('nets_download', name=n.name) }}">{{ n.name }}</a>
-          {% if n.name == 'chaotic.nnue' %}<span class="badge">default</span>{% endif %}
+          {% if n.name == 'stonefish.nnue' %}<span class="badge">default</span>{% endif %}
           {% if not n.valid %}<span class="badge st-failed">invalid</span>{% endif %}</td>
         <td>{{ n.size|size }}</td>
         <td title="{{ n.mtime|datetime }}">{{ n.mtime|ago }}</td>
@@ -37,7 +37,7 @@
 </section>
 <section class="block">
   <h2>Default network</h2>
-  <p>Tests use <span class="mono">chaotic.nnue</span> unless another network is chosen. It is the network of the hidden ref <span class="mono">refs/assets/net</span> (published by <span class="mono">scripts/push_net.sh</span>) of:</p>
+  <p>Tests use <span class="mono">stonefish.nnue</span> unless another network is chosen. It is the network of the hidden ref <span class="mono">refs/assets/net</span> (published by <span class="mono">scripts/push_net.sh</span>) of:</p>
   <p class="mono small">{{ settings.net_url }}</p>
   <form method="post" action="{{ url_for('nets_fetch') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn">Fetch the network of refs/assets/net</button></form>
 </section>

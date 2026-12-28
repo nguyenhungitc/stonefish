@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Smoke test of go ponder (Ponder on and off), ponderhit, go infinite and go mate over UCI.
 
-    python3 tests/ponder_smoke.py build/chaotic [NET]
+    python3 tests/ponder_smoke.py build/stonefish [NET]
 
 Timings are loose (a loaded machine passes); the test fails only on a missing or an early answer.
 """

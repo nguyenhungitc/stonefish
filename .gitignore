@@ -10,11 +10,11 @@ __pycache__/
 /data/
 /bin/
 
-# Networks: the trained ones; only the best one, chaotic.nnue, is in git
+# Networks: the trained ones; only the best one, stonefish.nnue, is in git
 /nets/*
 *.nnue
 *.pt
-!/nets/chaotic.nnue
+!/nets/stonefish.nnue
 
 # Training automation (scripts/README.md): logs, state, the reference engine, local configuration
 /logs/

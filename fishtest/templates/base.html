@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Tests{% endblock %} | Chaotic fishtest</title>
+  <title>{% block title %}Tests{% endblock %} | Stonefish fishtest</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
 <header class="nav">
-  <a class="brand" href="{{ url_for('tests') }}">Chaotic <span>fishtest</span></a>
+  <a class="brand" href="{{ url_for('tests') }}">Stonefish <span>fishtest</span></a>
   <nav>
     <a href="{{ url_for('tests') }}" class="{{ 'on' if request.endpoint in ('tests', 'view', 'diff') }}">Tests</a>
     <a href="{{ url_for('run_form') }}" class="{{ 'on' if request.endpoint == 'run_form' or request.endpoint == 'run_submit' }}">New test</a>

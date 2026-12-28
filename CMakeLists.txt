@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(chaotic CXX)
+project(stonefish CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,196 +13,196 @@ set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG")
 # nodes, the time management) would then round differently from one build to another. With it off every build
 # rounds the same, so the bench signature is the same on every instruction set.
 add_compile_options(-ffp-contract=off)
-option(CHAOTIC_NATIVE "Tune for the build machine" ON)
-option(CHAOTIC_SANITIZE "Address/UB sanitizers" OFF)
-option(CHAOTIC_UNIVERSAL "One binary with a build per instruction set, the best one chosen at startup (Linux x86-64 and arm64)" OFF)
-option(CHAOTIC_EMBED_NET "Embed the network CHAOTIC_NET_FILE in the binary (EvalFile falls back on it)" ON)
-set(CHAOTIC_NET_FILE "${CMAKE_SOURCE_DIR}/nets/chaotic.nnue" CACHE FILEPATH
-    "The network embedded with CHAOTIC_EMBED_NET (scripts/net.sh fetches the published one there)")
+option(STONEFISH_NATIVE "Tune for the build machine" ON)
+option(STONEFISH_SANITIZE "Address/UB sanitizers" OFF)
+option(STONEFISH_UNIVERSAL "One binary with a build per instruction set, the best one chosen at startup (Linux x86-64 and arm64)" OFF)
+option(STONEFISH_EMBED_NET "Embed the network STONEFISH_NET_FILE in the binary (EvalFile falls back on it)" ON)
+set(STONEFISH_NET_FILE "${CMAKE_SOURCE_DIR}/nets/stonefish.nnue" CACHE FILEPATH
+    "The network embedded with STONEFISH_EMBED_NET (scripts/net.sh fetches the published one there)")
 
-option(CHAOTIC_LTO "Link-time optimisation (measured no faster)" OFF)
+option(STONEFISH_LTO "Link-time optimisation (measured no faster)" OFF)
 # The bitboards (src/bitboard.h) gather a file's occupancy by one multiply, or with this option by PEXT: the same
 # squares, so the same search; faster only on CPUs with a fast PEXT (not AMD before Zen 3).
-option(CHAOTIC_PEXT "Gather a file's occupancy with PEXT (CPUs with a fast one)" OFF)
-if(CHAOTIC_PEXT)
-    add_compile_definitions(CHAOTIC_PEXT)
+option(STONEFISH_PEXT "Gather a file's occupancy with PEXT (CPUs with a fast one)" OFF)
+if(STONEFISH_PEXT)
+    add_compile_definitions(STONEFISH_PEXT)
 endif()
-if(CHAOTIC_LTO)  # before the targets: the variable sets their property as they are created
+if(STONEFISH_LTO)  # before the targets: the variable sets their property as they are created
     include(CheckIPOSupported)
-    check_ipo_supported(RESULT CHAOTIC_HAS_IPO OUTPUT CHAOTIC_IPO_MSG)
-    if(CHAOTIC_HAS_IPO)
+    check_ipo_supported(RESULT STONEFISH_HAS_IPO OUTPUT STONEFISH_IPO_MSG)
+    if(STONEFISH_HAS_IPO)
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
     endif()
 endif()
 
-set(CHAOTIC_CORE_SOURCES src/tables.cpp src/bitboard.cpp src/position.cpp src/eval.cpp src/nnue.cpp src/hnn/hnnue.cpp src/hnn/threats.cpp
+set(STONEFISH_CORE_SOURCES src/tables.cpp src/bitboard.cpp src/position.cpp src/eval.cpp src/nnue.cpp src/hnn/hnnue.cpp src/hnn/threats.cpp
     src/search.cpp)
-set(CHAOTIC_MAIN_SOURCES src/main.cpp src/uci.cpp src/selfplay.cpp)
+set(STONEFISH_MAIN_SOURCES src/main.cpp src/uci.cpp src/selfplay.cpp)
 
-# The embedded network (src/embedded.h): CHAOTIC_NET_FILE, included in embedded_net.cpp with .incbin, when it
+# The embedded network (src/embedded.h): STONEFISH_NET_FILE, included in embedded_net.cpp with .incbin, when it
 # exists and is a network file the engine reads (by its magic). Without it the binary embeds none.
-set(CHAOTIC_EMBEDDED_NET_CPP ${CMAKE_BINARY_DIR}/embedded_net.cpp)
-set(CHAOTIC_EMBEDDED "none")
-if(CHAOTIC_EMBED_NET)
-    if(EXISTS "${CHAOTIC_NET_FILE}")
-        file(READ "${CHAOTIC_NET_FILE}" magic LIMIT 8 HEX)
-        # CHAOTNN1 (raw), CHAOTNL1, CHAOTNZ1 (compressed)
-        if(magic MATCHES "^4348414f544e(4e|4c|5a)31$")
-            set(CHAOTIC_EMBEDDED "${CHAOTIC_NET_FILE}")
+set(STONEFISH_EMBEDDED_NET_CPP ${CMAKE_BINARY_DIR}/embedded_net.cpp)
+set(STONEFISH_EMBEDDED "none")
+if(STONEFISH_EMBED_NET)
+    if(EXISTS "${STONEFISH_NET_FILE}")
+        file(READ "${STONEFISH_NET_FILE}" magic LIMIT 8 HEX)
+        # STONENN1 (raw), STONENL1, STONENZ1 (compressed)
+        if(magic MATCHES "^53544f4e454e(4e|4c|5a)31$")
+            set(STONEFISH_EMBEDDED "${STONEFISH_NET_FILE}")
         else()
-            message(FATAL_ERROR "CHAOTIC_NET_FILE ${CHAOTIC_NET_FILE} is not a network file the engine reads")
+            message(FATAL_ERROR "STONEFISH_NET_FILE ${STONEFISH_NET_FILE} is not a network file the engine reads")
         endif()
     else()
-        message(WARNING "No network to embed: ${CHAOTIC_NET_FILE} does not exist (sh scripts/net.sh fetches the "
+        message(WARNING "No network to embed: ${STONEFISH_NET_FILE} does not exist (sh scripts/net.sh fetches the "
                         "published one; then run cmake again). The binary embeds none.")
     endif()
 endif()
-message(STATUS "Embedded network: ${CHAOTIC_EMBEDDED}")
-if(CHAOTIC_EMBEDDED STREQUAL "none")
-    set(CHAOTIC_EMBEDDED_BODY "EmbeddedNet embedded_net() { return {}; }")
+message(STATUS "Embedded network: ${STONEFISH_EMBEDDED}")
+if(STONEFISH_EMBEDDED STREQUAL "none")
+    set(STONEFISH_EMBEDDED_BODY "EmbeddedNet embedded_net() { return {}; }")
 else()
-    set(CHAOTIC_EMBEDDED_BODY
-"__asm__(\".section .rodata.chaotic_net,\\\"a\\\"\\n.balign 64\\n\"
-        \".globl chaotic_net_begin\\n.hidden chaotic_net_begin\\nchaotic_net_begin:\\n\"
-        \".incbin \\\"${CHAOTIC_EMBEDDED}\\\"\\n\"
-        \".globl chaotic_net_end\\n.hidden chaotic_net_end\\nchaotic_net_end:\\n.previous\\n\");
-extern \"C\" const uint8_t chaotic_net_begin[], chaotic_net_end[];
-EmbeddedNet embedded_net() { return {chaotic_net_begin, std::size_t(chaotic_net_end - chaotic_net_begin)}; }")
+    set(STONEFISH_EMBEDDED_BODY
+"__asm__(\".section .rodata.stonefish_net,\\\"a\\\"\\n.balign 64\\n\"
+        \".globl stonefish_net_begin\\n.hidden stonefish_net_begin\\nstonefish_net_begin:\\n\"
+        \".incbin \\\"${STONEFISH_EMBEDDED}\\\"\\n\"
+        \".globl stonefish_net_end\\n.hidden stonefish_net_end\\nstonefish_net_end:\\n.previous\\n\");
+extern \"C\" const uint8_t stonefish_net_begin[], stonefish_net_end[];
+EmbeddedNet embedded_net() { return {stonefish_net_begin, std::size_t(stonefish_net_end - stonefish_net_begin)}; }")
 endif()
-file(CONFIGURE OUTPUT ${CHAOTIC_EMBEDDED_NET_CPP} CONTENT
-"// Generated by CMakeLists.txt (CHAOTIC_EMBED_NET, CHAOTIC_NET_FILE): the network embedded in the binary.
+file(CONFIGURE OUTPUT ${STONEFISH_EMBEDDED_NET_CPP} CONTENT
+"// Generated by CMakeLists.txt (STONEFISH_EMBED_NET, STONEFISH_NET_FILE): the network embedded in the binary.
 #include \"embedded.h\"
 
-namespace chaotic {
-${CHAOTIC_EMBEDDED_BODY}
-}  // namespace chaotic
+namespace stonefish {
+${STONEFISH_EMBEDDED_BODY}
+}  // namespace stonefish
 " @ONLY)
-if(NOT CHAOTIC_EMBEDDED STREQUAL "none")
-    set_source_files_properties(${CHAOTIC_EMBEDDED_NET_CPP} PROPERTIES OBJECT_DEPENDS "${CHAOTIC_EMBEDDED}")
+if(NOT STONEFISH_EMBEDDED STREQUAL "none")
+    set_source_files_properties(${STONEFISH_EMBEDDED_NET_CPP} PROPERTIES OBJECT_DEPENDS "${STONEFISH_EMBEDDED}")
 endif()
-add_library(chaotic_core STATIC ${CHAOTIC_CORE_SOURCES})
-target_include_directories(chaotic_core PUBLIC src)
-# chaotic_netpack: packs a raw .hnn net into the compressed .nnue form and back (tools/hnn/netpack_tool.cpp).
-add_executable(chaotic_netpack EXCLUDE_FROM_ALL tools/hnn/netpack_tool.cpp)
-target_include_directories(chaotic_netpack PRIVATE src/hnn)
-target_compile_options(chaotic_core PRIVATE -Wall -Wextra)
+add_library(stonefish_core STATIC ${STONEFISH_CORE_SOURCES})
+target_include_directories(stonefish_core PUBLIC src)
+# stonefish_netpack: packs a raw .hnn net into the compressed .nnue form and back (tools/hnn/netpack_tool.cpp).
+add_executable(stonefish_netpack EXCLUDE_FROM_ALL tools/hnn/netpack_tool.cpp)
+target_include_directories(stonefish_netpack PRIVATE src/hnn)
+target_compile_options(stonefish_core PRIVATE -Wall -Wextra)
 find_package(Threads REQUIRED)
-target_link_libraries(chaotic_core PUBLIC Threads::Threads)
-if(CHAOTIC_SANITIZE)
-    target_compile_options(chaotic_core PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(chaotic_core PUBLIC -fsanitize=address,undefined)
+target_link_libraries(stonefish_core PUBLIC Threads::Threads)
+if(STONEFISH_SANITIZE)
+    target_compile_options(stonefish_core PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(stonefish_core PUBLIC -fsanitize=address,undefined)
 endif()
 
-if(NOT CHAOTIC_UNIVERSAL)
-    if(CHAOTIC_NATIVE)
-        target_compile_options(chaotic_core PUBLIC -march=native)
-        set(CHAOTIC_BUILD native)
+if(NOT STONEFISH_UNIVERSAL)
+    if(STONEFISH_NATIVE)
+        target_compile_options(stonefish_core PUBLIC -march=native)
+        set(STONEFISH_BUILD native)
     elseif(CMAKE_CXX_FLAGS MATCHES "-march=([^ ]+)")
-        set(CHAOTIC_BUILD ${CMAKE_MATCH_1})
+        set(STONEFISH_BUILD ${CMAKE_MATCH_1})
     else()
-        set(CHAOTIC_BUILD portable)
+        set(STONEFISH_BUILD portable)
     endif()
-    add_executable(chaotic ${CHAOTIC_MAIN_SOURCES} ${CHAOTIC_EMBEDDED_NET_CPP})
-    target_link_libraries(chaotic PRIVATE chaotic_core)
-    target_compile_options(chaotic PRIVATE -Wall -Wextra)
-    target_compile_definitions(chaotic PRIVATE CHAOTIC_BUILD="${CHAOTIC_BUILD}")
+    add_executable(stonefish ${STONEFISH_MAIN_SOURCES} ${STONEFISH_EMBEDDED_NET_CPP})
+    target_link_libraries(stonefish PRIVATE stonefish_core)
+    target_compile_options(stonefish PRIVATE -Wall -Wextra)
+    target_compile_definitions(stonefish PRIVATE STONEFISH_BUILD="${STONEFISH_BUILD}")
 else()
     # The universal binary (src/universal.h): the engine built for the baseline of the architecture, with the engine
     # built for every higher instruction set (the "slices", lowest first) embedded in it as executables. Every build
-    # has its own flags, so CHAOTIC_NATIVE and a -march in CMAKE_CXX_FLAGS do not apply.
+    # has its own flags, so STONEFISH_NATIVE and a -march in CMAKE_CXX_FLAGS do not apply.
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        message(FATAL_ERROR "CHAOTIC_UNIVERSAL is for Linux (x86-64 and arm64)")
+        message(FATAL_ERROR "STONEFISH_UNIVERSAL is for Linux (x86-64 and arm64)")
     endif()
-    if(CHAOTIC_SANITIZE)
-        message(FATAL_ERROR "CHAOTIC_UNIVERSAL and CHAOTIC_SANITIZE do not go together")
+    if(STONEFISH_SANITIZE)
+        message(FATAL_ERROR "STONEFISH_UNIVERSAL and STONEFISH_SANITIZE do not go together")
     endif()
     if(CMAKE_CXX_FLAGS MATCHES "-march=")
-        message(FATAL_ERROR "CHAOTIC_UNIVERSAL sets -march for every build: leave it out of CMAKE_CXX_FLAGS")
+        message(FATAL_ERROR "STONEFISH_UNIVERSAL sets -march for every build: leave it out of CMAKE_CXX_FLAGS")
     endif()
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
-        set(CHAOTIC_BASELINE x86-64)
-        set(CHAOTIC_FLAGS_x86-64 -march=x86-64)
+        set(STONEFISH_BASELINE x86-64)
+        set(STONEFISH_FLAGS_x86-64 -march=x86-64)
         # SSSE3 / SSE4.1 / POPCNT; AVX2 and BMI2; AVX-VNNI (Alder Lake); AVX-512 BW; AVX-512 with VNNI and VBMI2
-        set(CHAOTIC_SLICES x86-64-v2 x86-64-v3 x86-64-avxvnni x86-64-v4 x86-64-avx512icl)
-        set(CHAOTIC_FLAGS_x86-64-v2 -march=x86-64-v2)
-        set(CHAOTIC_FLAGS_x86-64-v3 -march=x86-64-v3)
-        set(CHAOTIC_FLAGS_x86-64-avxvnni -march=x86-64-v3 -mavxvnni)
-        set(CHAOTIC_FLAGS_x86-64-v4 -march=x86-64-v4)
-        set(CHAOTIC_FLAGS_x86-64-avx512icl -march=x86-64-v4 -mavx512vnni -mavx512vbmi2)
+        set(STONEFISH_SLICES x86-64-v2 x86-64-v3 x86-64-avxvnni x86-64-v4 x86-64-avx512icl)
+        set(STONEFISH_FLAGS_x86-64-v2 -march=x86-64-v2)
+        set(STONEFISH_FLAGS_x86-64-v3 -march=x86-64-v3)
+        set(STONEFISH_FLAGS_x86-64-avxvnni -march=x86-64-v3 -mavxvnni)
+        set(STONEFISH_FLAGS_x86-64-v4 -march=x86-64-v4)
+        set(STONEFISH_FLAGS_x86-64-avx512icl -march=x86-64-v4 -mavx512vnni -mavx512vbmi2)
     elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
-        set(CHAOTIC_BASELINE armv8)
-        set(CHAOTIC_FLAGS_armv8 -march=armv8-a)
-        set(CHAOTIC_SLICES armv8-dotprod)  # the dot product instructions (ARMv8.2 and later)
-        set(CHAOTIC_FLAGS_armv8-dotprod -march=armv8.2-a+dotprod)
+        set(STONEFISH_BASELINE armv8)
+        set(STONEFISH_FLAGS_armv8 -march=armv8-a)
+        set(STONEFISH_SLICES armv8-dotprod)  # the dot product instructions (ARMv8.2 and later)
+        set(STONEFISH_FLAGS_armv8-dotprod -march=armv8.2-a+dotprod)
     else()
-        message(FATAL_ERROR "CHAOTIC_UNIVERSAL is for x86-64 and arm64, not ${CMAKE_SYSTEM_PROCESSOR}")
+        message(FATAL_ERROR "STONEFISH_UNIVERSAL is for x86-64 and arm64, not ${CMAKE_SYSTEM_PROCESSOR}")
     endif()
     # The baseline: the binary itself (and the core of the differential test).
-    target_compile_options(chaotic_core PUBLIC ${CHAOTIC_FLAGS_${CHAOTIC_BASELINE}})
-    set(CHAOTIC_SLICE_DIR ${CMAKE_BINARY_DIR}/universal)
-    set(CHAOTIC_SLICE_ASM "")
-    set(CHAOTIC_SLICE_DECLS "")
-    set(CHAOTIC_SLICE_TABLE "")
-    set(CHAOTIC_SLICE_FILES "")
-    set(CHAOTIC_SLICE_TARGETS "")
-    foreach(slice IN LISTS CHAOTIC_SLICES)
+    target_compile_options(stonefish_core PUBLIC ${STONEFISH_FLAGS_${STONEFISH_BASELINE}})
+    set(STONEFISH_SLICE_DIR ${CMAKE_BINARY_DIR}/universal)
+    set(STONEFISH_SLICE_ASM "")
+    set(STONEFISH_SLICE_DECLS "")
+    set(STONEFISH_SLICE_TABLE "")
+    set(STONEFISH_SLICE_FILES "")
+    set(STONEFISH_SLICE_TARGETS "")
+    foreach(slice IN LISTS STONEFISH_SLICES)
         string(MAKE_C_IDENTIFIER ${slice} id)
-        add_library(chaotic_core_${id} STATIC EXCLUDE_FROM_ALL ${CHAOTIC_CORE_SOURCES})
-        target_include_directories(chaotic_core_${id} PUBLIC src)
-        target_compile_options(chaotic_core_${id} PRIVATE -Wall -Wextra)
-        target_compile_options(chaotic_core_${id} PUBLIC ${CHAOTIC_FLAGS_${slice}})
-        target_link_libraries(chaotic_core_${id} PUBLIC Threads::Threads)
+        add_library(stonefish_core_${id} STATIC EXCLUDE_FROM_ALL ${STONEFISH_CORE_SOURCES})
+        target_include_directories(stonefish_core_${id} PUBLIC src)
+        target_compile_options(stonefish_core_${id} PRIVATE -Wall -Wextra)
+        target_compile_options(stonefish_core_${id} PUBLIC ${STONEFISH_FLAGS_${slice}})
+        target_link_libraries(stonefish_core_${id} PUBLIC Threads::Threads)
         # The network embedded in the binary reaches the build through a memfd (src/embedded_fd.cpp)
-        add_executable(chaotic_slice_${id} EXCLUDE_FROM_ALL ${CHAOTIC_MAIN_SOURCES} src/embedded_fd.cpp)
-        target_link_libraries(chaotic_slice_${id} PRIVATE chaotic_core_${id})
-        target_compile_options(chaotic_slice_${id} PRIVATE -Wall -Wextra)
-        target_compile_definitions(chaotic_slice_${id} PRIVATE CHAOTIC_BUILD="${slice}" CHAOTIC_UNIVERSAL_SLICE)
-        target_link_options(chaotic_slice_${id} PRIVATE -s)
-        set_target_properties(chaotic_slice_${id} PROPERTIES OUTPUT_NAME chaotic-${slice}
-                              RUNTIME_OUTPUT_DIRECTORY ${CHAOTIC_SLICE_DIR})
-        set(file ${CHAOTIC_SLICE_DIR}/chaotic-${slice})
-        string(APPEND CHAOTIC_SLICE_ASM
-            "    \".balign 64\\n.globl chaotic_slice_${id}_begin\\n.hidden chaotic_slice_${id}_begin\\n\"\n"
-            "    \"chaotic_slice_${id}_begin:\\n.incbin \\\"${file}\\\"\\n\"\n"
-            "    \".globl chaotic_slice_${id}_end\\n.hidden chaotic_slice_${id}_end\\nchaotic_slice_${id}_end:\\n\"\n")
-        string(APPEND CHAOTIC_SLICE_DECLS
-            "extern \"C\" const unsigned char chaotic_slice_${id}_begin[], chaotic_slice_${id}_end[];\n")
-        string(APPEND CHAOTIC_SLICE_TABLE
-            "    {\"${slice}\", chaotic_slice_${id}_begin, chaotic_slice_${id}_end},\n")
-        list(APPEND CHAOTIC_SLICE_FILES ${file})
-        list(APPEND CHAOTIC_SLICE_TARGETS chaotic_slice_${id})
+        add_executable(stonefish_slice_${id} EXCLUDE_FROM_ALL ${STONEFISH_MAIN_SOURCES} src/embedded_fd.cpp)
+        target_link_libraries(stonefish_slice_${id} PRIVATE stonefish_core_${id})
+        target_compile_options(stonefish_slice_${id} PRIVATE -Wall -Wextra)
+        target_compile_definitions(stonefish_slice_${id} PRIVATE STONEFISH_BUILD="${slice}" STONEFISH_UNIVERSAL_SLICE)
+        target_link_options(stonefish_slice_${id} PRIVATE -s)
+        set_target_properties(stonefish_slice_${id} PROPERTIES OUTPUT_NAME stonefish-${slice}
+                              RUNTIME_OUTPUT_DIRECTORY ${STONEFISH_SLICE_DIR})
+        set(file ${STONEFISH_SLICE_DIR}/stonefish-${slice})
+        string(APPEND STONEFISH_SLICE_ASM
+            "    \".balign 64\\n.globl stonefish_slice_${id}_begin\\n.hidden stonefish_slice_${id}_begin\\n\"\n"
+            "    \"stonefish_slice_${id}_begin:\\n.incbin \\\"${file}\\\"\\n\"\n"
+            "    \".globl stonefish_slice_${id}_end\\n.hidden stonefish_slice_${id}_end\\nstonefish_slice_${id}_end:\\n\"\n")
+        string(APPEND STONEFISH_SLICE_DECLS
+            "extern \"C\" const unsigned char stonefish_slice_${id}_begin[], stonefish_slice_${id}_end[];\n")
+        string(APPEND STONEFISH_SLICE_TABLE
+            "    {\"${slice}\", stonefish_slice_${id}_begin, stonefish_slice_${id}_end},\n")
+        list(APPEND STONEFISH_SLICE_FILES ${file})
+        list(APPEND STONEFISH_SLICE_TARGETS stonefish_slice_${id})
     endforeach()
-    list(LENGTH CHAOTIC_SLICES CHAOTIC_NUM_SLICES)
-    set(CHAOTIC_SLICES_CPP ${CHAOTIC_SLICE_DIR}/universal_slices.cpp)
-    file(CONFIGURE OUTPUT ${CHAOTIC_SLICES_CPP} CONTENT
-"// Generated by CMakeLists.txt (CHAOTIC_UNIVERSAL): the builds embedded in the universal binary.
+    list(LENGTH STONEFISH_SLICES STONEFISH_NUM_SLICES)
+    set(STONEFISH_SLICES_CPP ${STONEFISH_SLICE_DIR}/universal_slices.cpp)
+    file(CONFIGURE OUTPUT ${STONEFISH_SLICES_CPP} CONTENT
+"// Generated by CMakeLists.txt (STONEFISH_UNIVERSAL): the builds embedded in the universal binary.
 #include \"universal.h\"
 
-__asm__(\".section .rodata.chaotic_slices,\\\"a\\\"\\n\"
-${CHAOTIC_SLICE_ASM}    \".previous\\n\");
+__asm__(\".section .rodata.stonefish_slices,\\\"a\\\"\\n\"
+${STONEFISH_SLICE_ASM}    \".previous\\n\");
 
-${CHAOTIC_SLICE_DECLS}
-namespace chaotic::universal {
+${STONEFISH_SLICE_DECLS}
+namespace stonefish::universal {
 const Slice kSlices[] = {
-${CHAOTIC_SLICE_TABLE}};
-const int kNumSlices = ${CHAOTIC_NUM_SLICES};
-const char* const kBaseline = \"${CHAOTIC_BASELINE}\";
-}  // namespace chaotic::universal
+${STONEFISH_SLICE_TABLE}};
+const int kNumSlices = ${STONEFISH_NUM_SLICES};
+const char* const kBaseline = \"${STONEFISH_BASELINE}\";
+}  // namespace stonefish::universal
 " @ONLY)
-    set_source_files_properties(${CHAOTIC_SLICES_CPP} PROPERTIES OBJECT_DEPENDS "${CHAOTIC_SLICE_FILES}")
-    add_executable(chaotic ${CHAOTIC_MAIN_SOURCES} src/universal.cpp ${CHAOTIC_SLICES_CPP} ${CHAOTIC_EMBEDDED_NET_CPP})
-    target_link_libraries(chaotic PRIVATE chaotic_core)
-    target_compile_options(chaotic PRIVATE -Wall -Wextra)
-    target_compile_definitions(chaotic PRIVATE CHAOTIC_BUILD="${CHAOTIC_BASELINE}" CHAOTIC_UNIVERSAL)
-    add_dependencies(chaotic ${CHAOTIC_SLICE_TARGETS})
+    set_source_files_properties(${STONEFISH_SLICES_CPP} PROPERTIES OBJECT_DEPENDS "${STONEFISH_SLICE_FILES}")
+    add_executable(stonefish ${STONEFISH_MAIN_SOURCES} src/universal.cpp ${STONEFISH_SLICES_CPP} ${STONEFISH_EMBEDDED_NET_CPP})
+    target_link_libraries(stonefish PRIVATE stonefish_core)
+    target_compile_options(stonefish PRIVATE -Wall -Wextra)
+    target_compile_definitions(stonefish PRIVATE STONEFISH_BUILD="${STONEFISH_BASELINE}" STONEFISH_UNIVERSAL)
+    add_dependencies(stonefish ${STONEFISH_SLICE_TARGETS})
 endif()
 
-# The referee (tools/native/, an independent implementation of the rules): the static library chaotic_referee for the
-# differential test, and the shared library chaotic_rules, which the Python side (tools/chaotic/) loads.
-option(CHAOTIC_REFEREE_SANITIZE "Address/UB sanitizers for the referee" OFF)
+# The referee (tools/native/, an independent implementation of the rules): the static library stonefish_referee for the
+# differential test, and the shared library stonefish_rules, which the Python side (tools/stonefish/) loads.
+option(STONEFISH_REFEREE_SANITIZE "Address/UB sanitizers for the referee" OFF)
 add_subdirectory(tools/native)
-add_executable(chaotic_difftest tests/difftest.cpp)
-target_link_libraries(chaotic_difftest PRIVATE chaotic_core chaotic_referee)
+add_executable(stonefish_difftest tests/difftest.cpp)
+target_link_libraries(stonefish_difftest PRIVATE stonefish_core stonefish_referee)
 # The test of the threat features and of the incremental update of a net that has them (tests/threat_test.cpp).
-add_executable(chaotic_threattest tests/threat_test.cpp)
-target_link_libraries(chaotic_threattest PRIVATE chaotic_core)
+add_executable(stonefish_threattest tests/threat_test.cpp)
+target_link_libraries(stonefish_threattest PRIVATE stonefish_core)

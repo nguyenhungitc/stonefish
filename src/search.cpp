@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -31,7 +31,7 @@
 #include <mutex>
 #include <thread>
 
-namespace chaotic {
+namespace stonefish {
 int g_ttWays = 4;  // TT entries per bucket (tt.h): 4 = one cache line, worth-based replacement
 
 namespace {
@@ -196,7 +196,7 @@ std::string score_str(Value v) {
     return "cp " + std::to_string(v);
 }
 
-#ifdef CHAOTIC_STATS
+#ifdef STONEFISH_STATS
 // Search statistics (diagnostic builds only; single-thread meaningful).
 struct Stats {
     uint64_t search, pv, qs, ttcut, rfp, nullTry, nullCut, cext, chance, outcomes, lmr, lmrRe, pvsRe, fh, fh1,
@@ -340,7 +340,7 @@ struct Worker {
             }
             if (!ok) { nnue::refresh(pos, acc[ply]); accOk[ply] = true; }
         }
-#ifdef CHAOTIC_VERIFY_NNUE
+#ifdef STONEFISH_VERIFY_NNUE
         {
             static thread_local nnue::Accumulator chk;
             nnue::refresh(pos, chk);
@@ -348,7 +348,7 @@ struct Worker {
             if (a != b) { std::fprintf(stderr, "NNUE mismatch %d vs %d\n", int(a), int(b)); std::abort(); }
         }
 #endif
-#ifdef CHAOTIC_VERIFY_NNUE
+#ifdef STONEFISH_VERIFY_NNUE
         if (acc[ply].hnn.m.quiet != pos.quiet) { std::fprintf(stderr, "quiet count mismatch\n"); std::abort(); }
 #endif
         return nnue::evaluate_base(acc[ply], pos.stm);
@@ -700,7 +700,7 @@ Value Worker::child_core(Move m, Value alpha, Value beta, int depth, int ply, bo
     auto mixValue = [&](int pd, bool pvProbe, int rhoPct, int top) -> Value {
         constexpr int cvI = 0;
         double dl = 0.0, e0[NUM_OUTCOMES] = {};
-#ifdef CHAOTIC_STATS
+#ifdef STONEFISH_STATS
         const uint64_t sn0 = nodes.load(std::memory_order_relaxed);
 #endif
         // With rho 0 and one full-depth identity the probe of that identity cancels out of the value: not searched.
@@ -735,11 +735,11 @@ Value Worker::child_core(Move m, Value alpha, Value beta, int depth, int ply, bo
         const double c = rhoPct >= 100 ? 1.0 : pr + (1.0 - pr - deepMass) * rhoPct / 100.0;
         const double off = dl + (1.0 - c) * e0[cvI];  // E = c e(v_deep) + off
         return through(alpha, beta, c, off, !pvNode, [&](Value ca, Value cb) {
-#ifdef CHAOTIC_STATS
+#ifdef STONEFISH_STATS
             const uint64_t sn1 = nodes.load(std::memory_order_relaxed);
 #endif
             const Value v = sub(make_move(from, to, oc.pc[cvI]), ca, cb, depth);
-#ifdef CHAOTIC_STATS
+#ifdef STONEFISH_STATS
             const uint64_t sn2 = nodes.load(std::memory_order_relaxed);
             if (pvProbe) { ++g_st.mixCalls; g_st.mixProbeN += sn1 - sn0; g_st.mixDeepN += sn2 - sn1; }
             if (pvProbe && !pvNode) {
@@ -838,7 +838,7 @@ Value Worker::child_core(Move m, Value alpha, Value beta, int depth, int ply, bo
         wb = std::min(beta + P_ChancePvW, VALUE_INFINITE);
     }
     double S = 0.0, sLo = 0.0, sHi = 0.0, R = 1.0;
-#ifdef CHAOTIC_STATS
+#ifdef STONEFISH_STATS
     struct ProbeStat {
         Worker& w; uint64_t n0;
         explicit ProbeStat(Worker& x) : w(x), n0(x.nodes.load(std::memory_order_relaxed)) {}
@@ -890,7 +890,7 @@ Value Worker::qsearch(Value alpha, Value beta, int ply, int qply) {
     const Value oldAlpha = alpha;
     Value bestValue = -VALUE_INFINITE, standPat = VALUE_NONE, rawStand = VALUE_NONE;
     if (!allMoves) {
-#ifdef CHAOTIC_VERIFY_TTEVAL
+#ifdef STONEFISH_VERIFY_TTEVAL
         if (ttHit && ttd.eval != VALUE_NONE && Value(ttd.eval) != eval_at(ply)) {
             std::fprintf(stderr, "TT eval mismatch %d vs %d\n", int(ttd.eval), int(eval_at(ply)));
             std::abort();
@@ -995,7 +995,7 @@ Value Worker::search(Value alpha, Value beta, int depth, int ply, bool pvNode, b
     Value eval = VALUE_NONE, rawEval = VALUE_NONE;
     staticEv[ply] = VALUE_NONE;
     if (!inCheck) {
-#ifdef CHAOTIC_VERIFY_TTEVAL
+#ifdef STONEFISH_VERIFY_TTEVAL
         if (ttHit && ttd.eval != VALUE_NONE && Value(ttd.eval) != eval_at(ply)) {
             std::fprintf(stderr, "TT eval mismatch %d vs %d\n", int(ttd.eval), int(eval_at(ply)));
             std::abort();
@@ -1156,7 +1156,7 @@ Value Worker::search(Value alpha, Value beta, int depth, int ply, bool pvNode, b
                     STAT(fh);
                     if (legalCount == 1) STAT(fh1);
                     STATN(fhMoves, legalCount);
-#ifdef CHAOTIC_STATS
+#ifdef STONEFISH_STATS
                     {
                         const int sc = scores[i];
                         const int cat = m == ttMove ? 0 : sc >= (1 << 27) + 2 ? 1 : sc >= (1 << 26) ? 2 : sc < -(1 << 19) ? 3 : dark ? 5 : 4;
@@ -1171,7 +1171,7 @@ Value Worker::search(Value alpha, Value beta, int depth, int ply, bool pvNode, b
         }
     }
     if (bestValue == -VALUE_INFINITE) return mated_in(ply);  // a root without a move left to search
-#ifdef CHAOTIC_STATS
+#ifdef STONEFISH_STATS
     if (best == MOVE_NONE) { STAT(failLow); STATN(failLowMoves, legalCount); }
 #endif
 
@@ -1638,7 +1638,7 @@ SearchResult Searcher::go(const Position& root, const Limits& limits, const std:
     if (P_NodesTime) info("info string vtime " + std::to_string(res.timeMs) + " nodes " + std::to_string(res.nodes));
     res.pv = m.bestPv;
     if (res.pv.empty() || res.pv[0] != res.best) res.pv.assign(1, res.best);
-#ifdef CHAOTIC_STATS
+#ifdef STONEFISH_STATS
     {
         const Stats& t = g_st;
         char buf[1024];
@@ -1749,4 +1749,4 @@ double perft_chance(Position& pos, int depth, uint64_t& leaves) {
 }
 
 }  // namespace search
-}  // namespace chaotic
+}  // namespace stonefish

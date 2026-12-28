@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Chaotic — the build and test environment of pipeline.sh / autotune.sh
+#  Stonefish — the build and test environment of pipeline.sh / autotune.sh
 #
 #  Checks what the training scripts need and installs what is missing:
 #    system  a C++20 compiler, make, CMake ≥ 3.20, git, curl, Python ≥ 3.11 with

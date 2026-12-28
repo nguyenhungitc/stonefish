@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -35,7 +35,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace chaotic::hnn {
+namespace stonefish::hnn {
 
 int g_scale = 1000;
 
@@ -46,10 +46,10 @@ constexpr int PIECE_FEATS = 16 * NUM_SQ;
 constexpr int URN_SIDE = 16, URN_FEATS = 2 * URN_SIDE;
 constexpr int URN_OFF[NUM_SLOTS] = {0, 2, 4, 6, 8, 10, 15};
 constexpr int PIECE_VAL[NUM_SLOTS] = {943, 438, 168, 190, 491, 101, 0};
-constexpr char MAGIC[8] = {'C', 'H', 'A', 'O', 'T', 'N', 'N', '1'};
+constexpr char MAGIC[8] = {'S', 'T', 'O', 'N', 'E', 'N', 'N', '1'};
 constexpr int PALACE_SIDE = 56, PALACE_FEATS = 2 * PALACE_SIDE;  // corners: ranks 0..7 x files 0..6
 
-struct FreeDel { void operator()(void* p) const { chaotic_aligned_free(p); } };
+struct FreeDel { void operator()(void* p) const { stonefish_aligned_free(p); } };
 int g_W = 0, g_scheme = 0, g_nfeat = 0;
 bool g_loaded = false;
 std::atomic<unsigned> g_gen{0};
@@ -227,10 +227,10 @@ bool load_buffer(const uint8_t* data, std::size_t size, std::string* error) {
     const std::size_t headSz = v3 ? 4 * hL1 + std::size_t(W) * hL1 + 4 * hL2 + std::size_t(hL2) * hL2IN + 4 + hNO
                                   : 64 + std::size_t(W) * L1 + 128 + 1024 + 4 + 32;
     const std::size_t need = (v3 ? 56 : 40) + std::size_t(W) * 2 + std::size_t(nfeat) * W * 2 + std::size_t(nfeat) * NPSQT * 4 + NSTACKS * headSz;
-    int thrWt = 0;  // the optional threat trailer: "CHAOTTH1", <4I dims Wt 0 0, int8 rows dims x Wt
+    int thrWt = 0;  // the optional threat trailer: "STONETH1", <4I dims Wt 0 0, int8 rows dims x Wt
     if (buf.size() > need) {
         uint32_t th[4];
-        if (buf.size() < need + 24 || std::memcmp(buf.data() + need, "CHAOTTH1", 8) != 0) return fail("HNN: unexpected file size");
+        if (buf.size() < need + 24 || std::memcmp(buf.data() + need, "STONETH1", 8) != 0) return fail("HNN: unexpected file size");
         std::memcpy(th, buf.data() + need + 8, sizeof th);
         thr::init();
         if (th[0] != uint32_t(thr::DIMS) || th[1] == 0 || th[1] % 32 || int(th[1]) > W || th[2] || th[3])
@@ -247,7 +247,7 @@ bool load_buffer(const uint8_t* data, std::size_t size, std::string* error) {
     }
     g_ftW.reset(static_cast<int16_t*>(alloc_large(std::size_t(nfeat) * W * sizeof(int16_t))));
     g_psqt.reset(static_cast<int32_t*>(alloc_large(std::size_t(nfeat) * NPSQT * sizeof(int32_t))));
-    g_l1w.reset(static_cast<uint8_t*>(chaotic_aligned_alloc(64, std::size_t(NSTACKS) * W * (v3 ? hL1 : L1))));
+    g_l1w.reset(static_cast<uint8_t*>(stonefish_aligned_alloc(64, std::size_t(NSTACKS) * W * (v3 ? hL1 : L1))));
     if (!g_ftW || !g_psqt || !g_l1w) return fail("HNN: out of memory");
     const uint8_t* p = buf.data() + (v3 ? 56 : 40);
     std::memset(g_ftB, 0, sizeof g_ftB);
@@ -276,7 +276,7 @@ bool load_buffer(const uint8_t* data, std::size_t size, std::string* error) {
     g_head = v3 ? (hL1 == 32 ? 2 : 0) + (hL2 == 64 ? 4 : 0) + (hSq2 ? 1 : 0) + 8 : 0;
     g_hL1 = v3 ? hL1 : L1; g_hL2 = v3 ? hL2 : L2; g_hSq2 = hSq2;
     g_fast = 0;
-#ifdef CHAOTIC_PAIRWISE_NNZ
+#ifdef STONEFISH_PAIRWISE_NNZ
     if (!std::getenv("HNN_NO_FASTHEAD") && (!v3 || (hL2 == 32 && !hSq2))) {
         for (int s = 0; s < NSTACKS; ++s) {
             if (!v3) nnk::fast_head_init(g_fh[s], L1, W, g_l1b[s], g_l1w.get() + std::size_t(s) * W * L1, g_l2b[s], g_l2w[s], g_fb[s], g_fw[s]);
@@ -408,7 +408,7 @@ int base_value(const Acc& acc, Color stm, int* psqtRaw, int* positionalRaw) {
     const Meta& m = acc.m;
     const int b = std::min((m.pieces - 1) / 4, 7) + (m.dark > 0 ? 8 : 0);
     alignas(64) uint8_t x[MAX_W];
-#ifdef CHAOTIC_PAIRWISE_NNZ
+#ifdef STONEFISH_PAIRWISE_NNZ
     alignas(32) uint16_t nnz[MAX_W / 4 + 16];
     const int nnzN = nnk::pairwise_nnz(acc.v[stm], acc.v[~stm], g_W, x, nnz);
 #else
@@ -418,7 +418,7 @@ int base_value(const Acc& acc, Color stm, int* psqtRaw, int* positionalRaw) {
 #endif
     const int psqt = (acc.ps[stm][b] - acc.ps[~stm][b]) / 2;
     int positional;
-#ifdef CHAOTIC_PAIRWISE_NNZ
+#ifdef STONEFISH_PAIRWISE_NNZ
     if (g_fast == 32) positional = nnk::propagate_fast<32>(g_fh[b], g_l1w.get() + std::size_t(b) * std::size_t(g_W) * 32, x, nnz, nnzN);
     else if (g_fast == 16) positional = nnk::propagate_fast<16>(g_fh[b], g_l1w.get() + std::size_t(b) * std::size_t(g_W) * 16, x, nnz, nnzN);
     else
@@ -428,18 +428,18 @@ int base_value(const Acc& acc, Color stm, int* psqtRaw, int* positionalRaw) {
                                     g_l2w[b], g_fb[b], g_fw[b], x, nnz, nnzN);
     else {
         const uint8_t* w1 = g_l1w.get() + std::size_t(b) * std::size_t(g_W) * std::size_t(g_hL1);
-#define CHAOTIC_H3(A, B, Q) nnk::propagate_g<A, B, Q>(g_W, g3_l1b[b], w1, g3_l2b[b], g3_l2w[b], g3_fb[b], g3_fw[b], x, nnz, nnzN)
+#define STONEFISH_H3(A, B, Q) nnk::propagate_g<A, B, Q>(g_W, g3_l1b[b], w1, g3_l2b[b], g3_l2w[b], g3_fb[b], g3_fw[b], x, nnz, nnzN)
         switch (g_head & 7) {
-            case 0: positional = CHAOTIC_H3(16, 32, false); break;
-            case 1: positional = CHAOTIC_H3(16, 32, true); break;
-            case 2: positional = CHAOTIC_H3(32, 32, false); break;
-            case 3: positional = CHAOTIC_H3(32, 32, true); break;
-            case 4: positional = CHAOTIC_H3(16, 64, false); break;
-            case 5: positional = CHAOTIC_H3(16, 64, true); break;
-            case 6: positional = CHAOTIC_H3(32, 64, false); break;
-            default: positional = CHAOTIC_H3(32, 64, true); break;
+            case 0: positional = STONEFISH_H3(16, 32, false); break;
+            case 1: positional = STONEFISH_H3(16, 32, true); break;
+            case 2: positional = STONEFISH_H3(32, 32, false); break;
+            case 3: positional = STONEFISH_H3(32, 32, true); break;
+            case 4: positional = STONEFISH_H3(16, 64, false); break;
+            case 5: positional = STONEFISH_H3(16, 64, true); break;
+            case 6: positional = STONEFISH_H3(32, 64, false); break;
+            default: positional = STONEFISH_H3(32, 64, true); break;
         }
-#undef CHAOTIC_H3
+#undef STONEFISH_H3
     }
     if (psqtRaw) *psqtRaw = psqt;
     if (positionalRaw) *positionalRaw = positional;
@@ -467,4 +467,4 @@ int evaluate_base(const Acc& acc, Color stm) { return std::clamp(base_value(acc,
 
 Value evaluate(const Acc& acc, Color stm) { return value_at(base_value(acc, stm), acc.m.quiet); }
 
-}  // namespace chaotic::hnn
+}  // namespace stonefish::hnn

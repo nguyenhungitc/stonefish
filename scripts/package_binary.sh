@@ -5,9 +5,9 @@
 #
 #   scripts/package_binary.sh <binary> <archive.tar|archive.zip>
 #
-# <archive> is a release archive, chaotic-ubuntu-x86-64-universal.tar or
-# chaotic-ubuntu-arm64-universal.tar. It holds the binary (renamed
-# chaotic, or chaotic.exe for a Windows binary), nets/chaotic.nnue when it
+# <archive> is a release archive, stonefish-ubuntu-x86-64-universal.tar or
+# stonefish-ubuntu-arm64-universal.tar. It holds the binary (renamed
+# stonefish, or stonefish.exe for a Windows binary), nets/stonefish.nnue when it
 # exists (the network of refs/assets/net, fetched by scripts/net.sh; the engine
 # loads it from its own directory), README.md, AUTHORS and
 # Copying.txt. Run it from the root of the repository.
@@ -24,8 +24,8 @@ if [ -z "$binary" ] || [ -z "$archive" ]; then
 fi
 
 case $binary in
-  *.exe) name='chaotic.exe' ;;
-  *)     name='chaotic' ;;
+  *.exe) name='stonefish.exe' ;;
+  *)     name='stonefish' ;;
 esac
 
 dir=$(mktemp -d)
@@ -34,10 +34,10 @@ trap 'rm -rf "$dir"' EXIT
 cp "$binary" "$dir/$name"
 chmod +x "$dir/$name"
 cp README.md AUTHORS Copying.txt "$dir/"
-if [ -f nets/chaotic.nnue ]; then
-  cp nets/chaotic.nnue "$dir/"
+if [ -f nets/stonefish.nnue ]; then
+  cp nets/stonefish.nnue "$dir/"
 else
-  printf 'warning: nets/chaotic.nnue not found, the archive has no network\n' >&2
+  printf 'warning: nets/stonefish.nnue not found, the archive has no network\n' >&2
 fi
 
 case $archive in

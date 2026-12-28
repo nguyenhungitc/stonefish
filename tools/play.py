@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Local board for playing full games of chaotic jieqi against Chaotic in a browser.
+"""Local board for playing full games of chaotic jieqi against Stonefish in a browser.
 
-  python3 tools/play.py [--port 8765] [--engine build/chaotic] [--net FILE]
+  python3 tools/play.py [--port 8765] [--engine build/stonefish] [--net FILE]
 
 then open http://localhost:8765 . Everything stays on this machine: the server listens on 127.0.0.1 only and talks
 to one local engine process; it connects to nothing else.
 
-Referee: the project's native rules library (tools/native/chaotic), as in match.py.
+Referee: the project's native rules library (tools/native/stonefish), as in match.py.
 The deal is random and hidden from both players. The browser is sent only what a player at the board sees: reveals
 are public, the identity of a face-down piece you capture is shown to you alone, and the hidden identities are
 sent when the game is over. The engine receives its own observation (the tokens match.py sends) and nothing else.
@@ -25,10 +25,10 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 ROOT = Path(__file__).resolve().parents[1]
-if "chaotic" not in sys.modules:  # the referee's Python side, tools/chaotic (next to this file)
+if "stonefish" not in sys.modules:  # the referee's Python side, tools/stonefish (next to this file)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from chaotic.referee import ChaoticGame, ChaoticRules, Verdict, Viewer, deal  # noqa: E402
+from stonefish.referee import StonefishGame, StonefishRules, Verdict, Viewer, deal  # noqa: E402
 
 START_FEN = "xxxxxxxxx/9/1x5x1/x1x1x1x1x/9/9/X1X1X1X1X/1X5X1/9/XXXXXXXXX w R2A2C2P5N2B2K1r2a2c2p5n2b2k1 0 1 0 0 - -"
 RED, BLACK = Viewer.RED, Viewer.BLACK
@@ -179,7 +179,7 @@ class Game:
         self.engine_path, self.net = str(engine_path), str(net or "")
         self.seed = cfg["seed"]
         self.dark = deal(self.seed)  # the pieces still face down, {square: letter}
-        self.game = ChaoticGame(RULES)
+        self.game = StonefishGame(RULES)
         self.human = SIDE[cfg["human"]]
         self.bot = BLACK if self.human is RED else RED
         self.tokens = {RED: [], BLACK: []}  # what each side was told of the moves
@@ -461,8 +461,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._local():
             return
         # A page from another site cannot set this header without a preflight, which is never answered.
-        if self.headers.get("X-Chaotic") != "1":
-            self._json(403, {"error": "missing X-Chaotic header"})
+        if self.headers.get("X-Stonefish") != "1":
+            self._json(403, {"error": "missing X-Stonefish header"})
             return
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -489,20 +489,20 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def newest_engine():
-    def key(p):  # chaotic-v0.15g -> (0, 15, 'g')
-        s = p.name[len("chaotic-v"):]
+    def key(p):  # stonefish-v0.15g -> (0, 15, 'g')
+        s = p.name[len("stonefish-v"):]
         num = "".join(ch if ch.isdigit() or ch == "." else " " for ch in s).split()
         parts = [int(x) for x in num[0].split(".") if x] if num else []
         return (parts, s)
-    cands = [p for p in (ROOT / "bin").glob("chaotic-v*") if "-" not in p.name[len("chaotic-v"):]]
-    return max(cands, key=key) if cands else ROOT / "build/chaotic"
+    cands = [p for p in (ROOT / "bin").glob("stonefish-v*") if "-" not in p.name[len("stonefish-v"):]]
+    return max(cands, key=key) if cands else ROOT / "build/stonefish"
 
 
 def main():
     global RULES, APP, RECORDS
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--engine", default=None, help="engine binary (default: the newest bin/chaotic-v*, else build/chaotic)")
+    ap.add_argument("--engine", default=None, help="engine binary (default: the newest bin/stonefish-v*, else build/stonefish)")
     ap.add_argument("--net", default="", help="network file (default: what the engine finds itself, else its hand-written evaluation)")
     ap.add_argument("--threads", type=int, default=4, help="default in the new-game dialog")
     ap.add_argument("--hash", type=int, default=1024, help="default in the new-game dialog (MB)")
@@ -516,12 +516,12 @@ def main():
     for p in (engine, net, PAGE):
         if p and not p.exists():
             sys.exit(f"missing {p}")
-    RULES = ChaoticRules()
+    RULES = StonefishRules()
     APP = App(engine, net, {"threads": args.threads, "hash": args.hash})
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     server.daemon_threads = True
     threading.Thread(target=APP.watchdog, daemon=True).start()
-    print(f"Chaotic board: http://localhost:{args.port}   engine {engine.name}, net {net.name if net else "of the engine"}   (Ctrl-C to stop)", flush=True)
+    print(f"Stonefish board: http://localhost:{args.port}   engine {engine.name}, net {net.name if net else "of the engine"}   (Ctrl-C to stop)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

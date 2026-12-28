@@ -356,7 +356,7 @@ def create_app(settings: dict) -> Flask:
         if not p.exists():
             abort(404)
         return send_file(p.resolve(), mimetype="text/plain", as_attachment=True,
-                         download_name=f"chaotic-test-{rid}-games.txt")
+                         download_name=f"stonefish-test-{rid}-games.txt")
 
     # ------------------------------------------------------------ new test
 
@@ -563,12 +563,12 @@ def create_app(settings: dict) -> Flask:
         f.save(tmp)
         if not B.is_network(tmp):
             tmp.unlink(missing_ok=True)
-            flash("This is not a Chaotic network (an HNN net: CHAOTNN1, CHAOTNL1, CHAOTNZ1).")
+            flash("This is not a Stonefish network (an HNN net: STONENN1, STONENL1, STONENZ1).")
             return redirect(url_for("nets"))
         if name is None:
             data = tmp.read_bytes()
             h = hashlib.sha256(data).hexdigest()[:12]
-            name = f"nn-{h}" + (".hnn" if data[:8] == b"CHAOTNN1" else ".nnue")
+            name = f"nn-{h}" + (".hnn" if data[:8] == b"STONENN1" else ".nnue")
         if (nets_dir / name).exists():
             tmp.unlink(missing_ok=True)
             flash(f"{name} already exists.")

@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -24,7 +24,7 @@
 #include <xmmintrin.h>
 #endif
 
-namespace chaotic::nnue {
+namespace stonefish::nnue {
 
 // A failed load leaves no net loaded, whatever the failure: the net loaded before is dropped too, so that the
 // evaluation is the one the caller reports (load_net in uci.cpp: the embedded net, else the hand-written one).
@@ -36,7 +36,7 @@ bool load(const std::string& path, std::string* error) {
         return false;
     }
     if (!hnn::is_hnn_file(path)) {
-        if (error) *error = "not a network this engine reads (CHAOTNN1, CHAOTNL1 or CHAOTNZ1)";
+        if (error) *error = "not a network this engine reads (STONENN1, STONENL1 or STONENZ1)";
         hnn::unload();
         return false;
     }
@@ -85,4 +85,4 @@ Value evaluate(const Position& pos) {
     return evaluate(acc, pos.stm);
 }
 
-}  // namespace chaotic::nnue
+}  // namespace stonefish::nnue

@@ -1,6 +1,6 @@
-"""ctypes interface to the referee of chaotic jieqi (tools/native/chaotic, the library BUILD/lib/libchaotic_rules.so).
+"""ctypes interface to the referee of chaotic jieqi (tools/native/stonefish, the library BUILD/lib/libstonefish_rules.so).
 
-A ChaoticGame holds the true pool. Send players only what fen() and record() give for their own Viewer.
+A StonefishGame holds the true pool. Send players only what fen() and record() give for their own Viewer.
 """
 import ctypes as ct
 from dataclasses import dataclass
@@ -64,7 +64,7 @@ def deal(seed):
     for i in range(len(pieces) - 1, 0, -1):
         while True:
             if not words:
-                digest = hashlib.sha256(b"chaotic/setup/v1\0" + seed.to_bytes(8, "little") + block.to_bytes(8, "little"))
+                digest = hashlib.sha256(b"stonefish/setup/v1\0" + seed.to_bytes(8, "little") + block.to_bytes(8, "little"))
                 words = [int.from_bytes(digest.digest()[k:k + 4], "little") for k in range(0, 32, 4)]
                 block += 1
             word = words.pop()
@@ -79,30 +79,30 @@ def square_name(square):
     return "abcdefghi"[square % 9] + str(square // 9)
 
 
-class ChaoticRules:
+class StonefishRules:
     def __init__(self, library_path=None):
-        path = library_path or os.environ.get("CHAOTIC_NATIVE_LIBRARY")
+        path = library_path or os.environ.get("STONEFISH_NATIVE_LIBRARY")
         if not path:
             build = Path(__file__).resolve().parents[2] / "build"
-            path = next((p for p in (build / "lib/libchaotic_rules.so", build / "lib/libchaotic_rules.dylib",
-                                     build / "bin/chaotic_rules.dll") if p.is_file()), None)
+            path = next((p for p in (build / "lib/libstonefish_rules.so", build / "lib/libstonefish_rules.dylib",
+                                     build / "bin/stonefish_rules.dll") if p.is_file()), None)
         if path is None or not Path(path).is_file():
             raise RefereeUnavailable("Build the repository with CMake (the library lands in build/lib), or set "
-                                     "CHAOTIC_NATIVE_LIBRARY")
+                                     "STONEFISH_NATIVE_LIBRARY")
         lib = self._lib = ct.CDLL(str(Path(path).resolve()))
-        if lib.chaotic_abi_version() != ABI:
+        if lib.stonefish_abi_version() != ABI:
             raise RefereeError("the referee library has another ABI version")
-        lib.chaotic_game_destroy.argtypes, lib.chaotic_game_destroy.restype = [ct.c_void_p], None
+        lib.stonefish_game_destroy.argtypes, lib.stonefish_game_destroy.restype = [ct.c_void_p], None
         error, text = [ct.c_char_p, ct.c_size_t], [ct.c_char_p, ct.c_size_t]
         for name, arguments in {
-            "chaotic_game_create": [ct.c_char_p, ct.POINTER(ct.c_void_p)],
-            "chaotic_game_play": [ct.c_void_p, ct.c_char_p, ct.POINTER(ct.c_int)],
-            "chaotic_game_legal_moves": [ct.c_void_p, ct.POINTER(ct.c_uint16), ct.c_size_t, ct.POINTER(ct.c_size_t)],
-            "chaotic_game_state": [ct.c_void_p, ct.POINTER(_State)],
-            "chaotic_game_fen": [ct.c_void_p, ct.c_int] + text,
-            "chaotic_game_record": [ct.c_void_p, ct.c_size_t, ct.c_int] + text,
-            "chaotic_threats": [ct.c_char_p, ct.c_size_t, ct.c_int, ct.c_int, ct.c_int, ct.POINTER(ct.c_uint8)],
-            "chaotic_perft": [ct.c_void_p, ct.c_int, ct.POINTER(ct.c_uint64)],
+            "stonefish_game_create": [ct.c_char_p, ct.POINTER(ct.c_void_p)],
+            "stonefish_game_play": [ct.c_void_p, ct.c_char_p, ct.POINTER(ct.c_int)],
+            "stonefish_game_legal_moves": [ct.c_void_p, ct.POINTER(ct.c_uint16), ct.c_size_t, ct.POINTER(ct.c_size_t)],
+            "stonefish_game_state": [ct.c_void_p, ct.POINTER(_State)],
+            "stonefish_game_fen": [ct.c_void_p, ct.c_int] + text,
+            "stonefish_game_record": [ct.c_void_p, ct.c_size_t, ct.c_int] + text,
+            "stonefish_threats": [ct.c_char_p, ct.c_size_t, ct.c_int, ct.c_int, ct.c_int, ct.POINTER(ct.c_uint8)],
+            "stonefish_perft": [ct.c_void_p, ct.c_int, ct.POINTER(ct.c_uint64)],
         }.items():
             function = getattr(lib, name)
             function.argtypes, function.restype = arguments + error, ct.c_int
@@ -117,21 +117,21 @@ class ChaoticRules:
         """Squares that this side threatens under the chase rule. board: 90 letters, rank 0 first; homes: the squares
         where the Red and the Black king were revealed, -1 while face down."""
         cells = (ct.c_uint8 * 90)()
-        self.call("chaotic_threats", board.encode("ascii"), len(board), 0 if red else 1, *homes, cells)
+        self.call("stonefish_threats", board.encode("ascii"), len(board), 0 if red else 1, *homes, cells)
         return {s for s in range(90) if cells[s]}
 
 
-class ChaoticGame:
+class StonefishGame:
     """One game, from the start position or a FEN. One owner and one thread; use `with` or close()."""
 
     def __init__(self, rules, fen=None):
         self._rules, self._handle = rules, ct.c_void_p()
-        rules.call("chaotic_game_create", None if fen is None else fen.encode("utf-8"), ct.byref(self._handle))
+        rules.call("stonefish_game_create", None if fen is None else fen.encode("utf-8"), ct.byref(self._handle))
 
     def close(self):
         handle, self._handle = getattr(self, "_handle", None), None
         if handle:
-            self._rules._lib.chaotic_game_destroy(handle)
+            self._rules._lib.stonefish_game_destroy(handle)
 
     __del__ = close
 
@@ -149,17 +149,17 @@ class ChaoticGame:
     def play(self, move):
         """Play a move with all its letters. Unless the verdict is ACCEPTED, the game is unchanged."""
         verdict = ct.c_int()
-        self._call("chaotic_game_play", move.encode("utf-8"), ct.byref(verdict))
+        self._call("stonefish_game_play", move.encode("utf-8"), ct.byref(verdict))
         return Verdict(verdict.value)
 
     def legal_moves(self):
         moves, count = (ct.c_uint16 * 512)(), ct.c_size_t()
-        self._call("chaotic_game_legal_moves", moves, len(moves), ct.byref(count))
+        self._call("stonefish_game_legal_moves", moves, len(moves), ct.byref(count))
         return [square_name(m // 90) + square_name(m % 90) for m in moves[:count.value]]
 
     def state(self):
         s = _State()
-        self._call("chaotic_game_state", ct.byref(s))
+        self._call("stonefish_game_state", ct.byref(s))
         return State(s.side == 0, (s.winner or None, s.reason.decode()) if s.over else None, s.quiet,
                      (s.red_quiet, s.black_quiet), bool(s.check), bool(s.mover_exposed), s.plies)
 
@@ -169,12 +169,12 @@ class ChaoticGame:
         return text.value.decode("ascii")
 
     def fen(self, viewer):
-        return self._text("chaotic_game_fen", int(viewer))
+        return self._text("stonefish_game_fen", int(viewer))
 
     def record(self, ply, viewer):
-        return self._text("chaotic_game_record", ply, int(viewer))
+        return self._text("stonefish_game_record", ply, int(viewer))
 
     def perft(self, depth):
         paths = ct.c_uint64()
-        self._call("chaotic_perft", depth, ct.byref(paths))
+        self._call("stonefish_perft", depth, ct.byref(paths))
         return paths.value

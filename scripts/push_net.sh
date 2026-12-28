@@ -1,7 +1,7 @@
 #!/bin/sh
 
 # Publishes a network: points the hidden ref refs/assets/net of a remote to a
-# commit that holds only this file (named chaotic.nnue), apart from the
+# commit that holds only this file (named stonefish.nnue), apart from the
 # history of the code. The ref is the only place of the network on the remote:
 # scripts/net.sh fetches it (CI, tools/check_all.sh, the release), fishtest
 # takes it as its default network, and a release (Actions > Release > Run
@@ -9,10 +9,10 @@
 #
 #   scripts/push_net.sh [file] [remote]
 #
-# file defaults to nets/chaotic.nnue, remote to origin. The file must be a
+# file defaults to nets/stonefish.nnue, remote to origin. The file must be a
 # network the engine reads: an HNN net, raw (.hnn from train/train.py) or
-# compressed (tools/hnn/chaotic_netpack z NET.hnn NET.nnue: a smaller file; for a net
-# with threat features chaotic_netpack leb, which the engine decodes in about 0.1 s
+# compressed (tools/hnn/stonefish_netpack z NET.hnn NET.nnue: a smaller file; for a net
+# with threat features stonefish_netpack leb, which the engine decodes in about 0.1 s
 # instead of 1.5 s at every start, the embedded net included). Over ssh
 # with a key that has a passphrase, only the push asks for it (once).
 #
@@ -22,14 +22,14 @@
 set -e
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-file="${1:-$root/nets/chaotic.nnue}"
+file="${1:-$root/nets/stonefish.nnue}"
 remote="${2:-origin}"
-ref="${CHAOTIC_NET_REF:-refs/assets/net}"
+ref="${STONEFISH_NET_REF:-refs/assets/net}"
 
 m=$(head -c 8 "$file" 2> /dev/null | od -An -c | tr -d ' \n')
 case $m in
-  CHAOTNN1|CHAOTNL1|CHAOTNZ1) ;;
-  *) echo "Error: $file is not a network (HNN: CHAOTNN1, CHAOTNL1, CHAOTNZ1)." >&2; exit 1 ;;
+  STONENN1|STONENL1|STONENZ1) ;;
+  *) echo "Error: $file is not a network (HNN: STONENN1, STONENL1, STONENZ1)." >&2; exit 1 ;;
 esac
 
 # git runs in the repository, whatever the current directory
@@ -57,13 +57,13 @@ fetch_quiet() {
 
 # Nothing to do when the remote already has this network
 if fetch_quiet "$remote" "+$ref:$ref" &&
-  [ "$(git rev-parse "$ref:chaotic.nnue" 2> /dev/null)" = "$blob" ]; then
+  [ "$(git rev-parse "$ref:stonefish.nnue" 2> /dev/null)" = "$blob" ]; then
   echo "$ref of $remote already holds this network ($blob)."
   exit 0
 fi
 
-tree=$(printf '100644 blob %s\tchaotic.nnue\n' "$blob" | git mktree)
-commit=$(git commit-tree "$tree" -m "chaotic.nnue" -m "sha256: $(sha256 "$file")")
+tree=$(printf '100644 blob %s\tstonefish.nnue\n' "$blob" | git mktree)
+commit=$(git commit-tree "$tree" -m "stonefish.nnue" -m "sha256: $(sha256 "$file")")
 
 git push --force "$remote" "$commit:$ref"
 git update-ref "$ref" "$commit"

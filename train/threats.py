@@ -1,4 +1,4 @@
-"""The threat input features of an HNN net (the CHAOTTH1 trailer, src/hnn/threats.h), for the trainer and hnn_ref.py.
+"""The threat input features of an HNN net (the STONETH1 trailer, src/hnn/threats.h), for the trainer and hnn_ref.py.
 
 A feature is an attack that is active in the position: an attacker (any piece but a king) on `from` attacks the square
 `to` and a victim (any piece but a king, of either colour) stands there. Kings block and act as cannon screens. Each
@@ -22,7 +22,7 @@ accumulator (no PSQT).
 import numpy as np
 
 DIMS = 91687
-MAGIC = b"CHAOTTH1"
+MAGIC = b"STONETH1"
 NCODE = 14
 KING, ROOK, HORSE, ELEPHANT, ADVISOR, CANNON, SOLDIER, DARK = 1, 2, 3, 4, 5, 6, 7, 8
 KIND_TYPE = [ROOK, HORSE, ELEPHANT, ADVISOR, CANNON, SOLDIER, DARK]   # kind index -> piece type (kind = type - 2)

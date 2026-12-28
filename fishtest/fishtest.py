@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local fishtest for Chaotic: a web page to queue engine tests and a runner
+"""Local fishtest for Stonefish: a web page to queue engine tests and a runner
 that plays them on this machine with an SPRT, without distributed workers.
 
     python fishtest.py                      # http://127.0.0.1:6543
@@ -26,7 +26,7 @@ sys.path.insert(0, str(HERE))
 import builder as B  # noqa: E402
 from db import DB    # noqa: E402
 
-DEFAULT_REPO = "https://github.com/nguyenhungitc/chaotic"
+DEFAULT_REPO = "https://github.com/nguyenhungitc/stonefish"
 
 
 def default_branch(url: str) -> str:
@@ -55,7 +55,7 @@ def main():
                     help="default repository of the tests (URL, owner/repo or local path)")
     ap.add_argument("--base-branch", help="default base branch (default: the repository's HEAD)")
     ap.add_argument("--net-repo", "--net-url", dest="net_url", default=B.DEFAULT_NET_REPO,
-                    help="repository of the default network, which is the chaotic.nnue of its "
+                    help="repository of the default network, which is the stonefish.nnue of its "
                          "hidden ref refs/assets/net (URL, owner/repo or local path)")
     ap.add_argument("--timemargin", type=int, default=200,
                     help="ms an engine may exceed its clock before losing on time")
@@ -98,7 +98,7 @@ def main():
 
     from app import create_app
     app = create_app(settings)
-    print(f"Chaotic fishtest: http://{args.host}:{args.port}  (data: {data}, "
+    print(f"Stonefish fishtest: http://{args.host}:{args.port}  (data: {data}, "
           f"{settings['concurrency']} games at a time, default base {settings['base_branch']})",
           flush=True)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # runs the finally block, also as process 1 of a container

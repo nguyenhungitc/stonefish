@@ -18,9 +18,9 @@ import tarfile
 import threading
 from pathlib import Path
 
-NET_NAME = "chaotic.nnue"       # the default network: chaotic.nnue of the hidden ref refs/assets/net
+NET_NAME = "stonefish.nnue"  # the default network: stonefish.nnue of the hidden ref refs/assets/net
 # Networks the engine reads (EvalFile): HNN nets, raw (.hnn) or compressed (.nnue)
-NET_MAGICS = (b"CHAOTNN1", b"CHAOTNL1", b"CHAOTNZ1")
+NET_MAGICS = (b"STONENN1", b"STONENL1", b"STONENZ1")
 NET_SUFFIXES = (".hnn", ".nnue")
 
 
@@ -177,9 +177,9 @@ def is_network(path: Path) -> bool:
 
 
 # The default network is only in the hidden ref refs/assets/net of the
-# repository (a commit holding only chaotic.nnue, published by
+# repository (a commit holding only stonefish.nnue, published by
 # scripts/push_net.sh).
-DEFAULT_NET_REPO = "https://github.com/nguyenhungitc/chaotic"  # its network is for chaotic jieqi
+DEFAULT_NET_REPO = "https://github.com/nguyenhungitc/stonefish"  # its network is for chaotic jieqi
 NET_REF = "refs/assets/net"
 
 
@@ -194,8 +194,8 @@ def net_repo(url: str | None) -> str:
 
 def fetch_default_net(repo: Repo, nets_dir: Path, url: str | None = None,
                       replace: bool = False) -> Path:
-    """Fetches chaotic.nnue of the ref refs/assets/net of the repository url (by
-    default the one of Chaotic) as nets_dir/chaotic.nnue."""
+    """Fetches stonefish.nnue of the ref refs/assets/net of the repository url (by
+    default the one of Stonefish) as nets_dir/stonefish.nnue."""
     dest = Path(nets_dir) / NET_NAME
     if is_network(dest) and not replace:
         return dest
@@ -215,7 +215,7 @@ def fetch_default_net(repo: Repo, nets_dir: Path, url: str | None = None,
 
 
 def checkout_net(nets_dir: Path) -> bool:
-    """Copies nets/chaotic.nnue of this checkout as the default network, when it is there."""
+    """Copies nets/stonefish.nnue of this checkout as the default network, when it is there."""
     src = Path(__file__).resolve().parent.parent / "nets" / NET_NAME
     if not is_network(src):
         return False
@@ -224,20 +224,20 @@ def checkout_net(nets_dir: Path) -> bool:
 
 
 def binary_name() -> str:
-    return "chaotic.exe" if os.name == "nt" else "chaotic"
+    return "stonefish.exe" if os.name == "nt" else "stonefish"
 
 
 def cmake_args(arch: str, options: str) -> list[str]:
     """-D arguments of a build: the architecture, then the options of the test
-    (NAME=value items, e.g. CHAOTIC_LTO=ON), given to CMake as -DNAME=value."""
+    (NAME=value items, e.g. STONEFISH_LTO=ON), given to CMake as -DNAME=value."""
     arch = check_arch(arch)
     out = ["-DCMAKE_BUILD_TYPE=Release"]
     if arch == "native":
-        out.append("-DCHAOTIC_NATIVE=ON")
+        out.append("-DSTONEFISH_NATIVE=ON")
     elif arch == "portable":
-        out.append("-DCHAOTIC_NATIVE=OFF")
+        out.append("-DSTONEFISH_NATIVE=OFF")
     else:
-        out += ["-DCHAOTIC_NATIVE=OFF", f"-DCMAKE_CXX_FLAGS=-march={arch}"]
+        out += ["-DSTONEFISH_NATIVE=OFF", f"-DCMAKE_CXX_FLAGS=-march={arch}"]
     for a in shlex.split(options or ""):
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_.+-]*", a):
             raise BuildError(f"bad build option {a!r}: expected NAME=value")
@@ -270,7 +270,7 @@ def build(repo: Repo, sha: str, make_args: str, arch: str, jobs: int, builds_dir
             raise BuildError("no CMakeLists.txt and src/ at the root or in engine/ of this commit")
         bdir = tmp / "build"
         for cmd in (["cmake", "-S", str(src_root), "-B", str(bdir), *args],
-                    ["cmake", "--build", str(bdir), f"-j{jobs}", "--target", "chaotic"]):
+                    ["cmake", "--build", str(bdir), f"-j{jobs}", "--target", "stonefish"]):
             log(f"$ {' '.join(cmd)}\n")
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
             output = (r.stdout + r.stderr).strip().splitlines()
@@ -289,28 +289,28 @@ def build(repo: Repo, sha: str, make_args: str, arch: str, jobs: int, builds_dir
 
 def referee_library(data_dir: Path) -> Path:
     """The referee's shared library (tools/native of this checkout): the
-    one named by $CHAOTIC_NATIVE_LIBRARY, else build/lib of the repository,
+    one named by $STONEFISH_NATIVE_LIBRARY, else build/lib of the repository,
     else one compiled into data_dir/referee (once). Sets
-    $CHAOTIC_NATIVE_LIBRARY, which the game processes inherit."""
+    $STONEFISH_NATIVE_LIBRARY, which the game processes inherit."""
     root = Path(__file__).resolve().parent.parent
-    env = os.environ.get("CHAOTIC_NATIVE_LIBRARY")
-    for cand in ([Path(env)] if env else []) + [root / "build/lib/libchaotic_rules.so",
-                                                 root / "build/lib/libchaotic_rules.dylib"]:
+    env = os.environ.get("STONEFISH_NATIVE_LIBRARY")
+    for cand in ([Path(env)] if env else []) + [root / "build/lib/libstonefish_rules.so",
+                                                 root / "build/lib/libstonefish_rules.dylib"]:
         if cand.is_file():
-            os.environ["CHAOTIC_NATIVE_LIBRARY"] = str(cand)
+            os.environ["STONEFISH_NATIVE_LIBRARY"] = str(cand)
             return cand
     nat = root / "tools" / "native"
-    out = Path(data_dir) / "referee" / ("libchaotic_rules.dylib" if sys.platform == "darwin" else "libchaotic_rules.so")
-    srcs = sorted((nat / "chaotic").glob("*.cpp"))
-    newest = max(p.stat().st_mtime for p in [*srcs, *(nat / "include/chaotic").iterdir()])
+    out = Path(data_dir) / "referee" / ("libstonefish_rules.dylib" if sys.platform == "darwin" else "libstonefish_rules.so")
+    srcs = sorted((nat / "stonefish").glob("*.cpp"))
+    newest = max(p.stat().st_mtime for p in [*srcs, *(nat / "include/stonefish").iterdir()])
     if not out.is_file() or out.stat().st_mtime < newest:
         out.parent.mkdir(parents=True, exist_ok=True)
-        cmd = [os.environ.get("CXX", "g++"), "-std=c++20", "-O2", "-fPIC", "-shared", "-DCHAOTIC_BUILD_DLL",
+        cmd = [os.environ.get("CXX", "g++"), "-std=c++20", "-O2", "-fPIC", "-shared", "-DSTONEFISH_BUILD_DLL",
                f"-I{nat / 'include'}", *map(str, srcs), "-o", str(out)]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         if r.returncode != 0:
             raise BuildError("cannot build the referee library:\n" + (r.stdout + r.stderr)[-3000:])
-    os.environ["CHAOTIC_NATIVE_LIBRARY"] = str(out)
+    os.environ["STONEFISH_NATIVE_LIBRARY"] = str(out)
     return out
 
 

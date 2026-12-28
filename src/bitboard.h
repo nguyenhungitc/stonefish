@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -25,7 +25,7 @@
 // rank 0 = Red's home rank, file 0 = file 'a'). Shared, engine-independent layer: geometry masks and ray /
 // leaper attack helpers only; Position keeps byColor / byRole / dark sets on top of it.
 //
-// Rules of chaotic jieqi encoded here (checked against the referee by chaotic_difftest):
+// Rules of chaotic jieqi encoded here (checked against the referee by stonefish_difftest):
 //   * a face-down (dark) piece moves by the role of the start square it stands on (T.darkRole);
 //   * a face-down advisor may only step into its own palace, a face-down elephant only within its own half;
 //   * revealed advisors / elephants roam the whole board (no palace / river limit);
@@ -40,7 +40,7 @@
 #include <immintrin.h>
 #endif
 
-namespace chaotic {
+namespace stonefish {
 
 using Bitboard = unsigned __int128;
 
@@ -112,7 +112,7 @@ void init();  // idempotent; calls init_tables()
 
 // scan4: the first / second blockers of all four rays of s in one pass (file / rank occupancy, trailing and
 // leading zero counts), -1 if none; directions N, S, E, W as Dir. Same squares as blockers(s, d, occ, ..) for
-// each d. The file occupancy is gathered by one multiply, or by PEXT with -DCHAOTIC_PEXT on a CPU with BMI2
+// each d. The file occupancy is gathered by one multiply, or by PEXT with -DSTONEFISH_PEXT on a CPU with BMI2
 // (slow on AMD before Zen 3, so not the default).
 extern uint64_t FileLo[9], FileHi[9];
 extern int FileNLo[9];
@@ -162,7 +162,7 @@ inline uint32_t low_bits(uint32_t x, unsigned n) { return n >= 32u ? x : x & ((1
 inline void scan4(int s, Bitboard occ, int (&f1)[4], int (&f2)[4]) {
     const int f = file_of(s), r = rank_of(s);
     const uint32_t ro = uint32_t(occ >> (9 * r)) & 0x1FFu & ~(1u << f);
-#if defined(CHAOTIC_PEXT) && defined(__BMI2__)
+#if defined(STONEFISH_PEXT) && defined(__BMI2__)
     const uint64_t lo = uint64_t(occ), hi = uint64_t(occ >> 64);
     const uint32_t fo = (uint32_t(_pext_u64(lo, FileLo[f])) | (uint32_t(_pext_u64(hi, FileHi[f])) << FileNLo[f])) & ~(1u << r);
 #else  // same bits by one multiply: file f = bits f + 9 i of occ; i < 8 in the low word, 8 and 9 above
@@ -230,4 +230,4 @@ inline Bitboard elephant_attacks(int s, Bitboard occ) {
 }
 
 }  // namespace BB
-}  // namespace chaotic
+}  // namespace stonefish

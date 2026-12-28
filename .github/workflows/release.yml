@@ -3,12 +3,12 @@
 # binaries (Binaries workflow, called here) of the last commit of pro with the
 # network of the hidden ref refs/assets/net (published by scripts/push_net.sh),
 # then makes a release with their archives; each binary embeds that network
-# and each archive also holds it as chaotic.nnue:
+# and each archive also holds it as stonefish.nnue:
 #
-#   chaotic-ubuntu-x86-64-universal.tar, chaotic-ubuntu-arm64-universal.tar
+#   stonefish-ubuntu-x86-64-universal.tar, stonefish-ubuntu-arm64-universal.tar
 #
 # The tag is yymmdd (date in Vietnam, UTC+7), or yymmdd-2, yymmdd-3, ... when
-# the tag exists, unless one is given; the title is "Chaotic yyyy-mm-dd" (with
+# the tag exists, unless one is given; the title is "Stonefish yyyy-mm-dd" (with
 # the same -2, -3, ...). The release is made only when every binary was built
 # and checked, and when every archive holds the network of the ref as it was at
 # the start (not one pushed during the run); the Binaries workflow checks that
@@ -59,12 +59,12 @@ jobs:
             echo "::error::$REF holds no network this engine reads: publish one with scripts/push_net.sh"
             exit 1
           fi
-          echo "sha256=$(sha256sum nets/chaotic.nnue | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-          # net.sh takes the network of the ref, or keeps nets/chaotic.nnue of the checkout when there is none
+          echo "sha256=$(sha256sum nets/stonefish.nnue | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          # net.sh takes the network of the ref, or keeps nets/stonefish.nnue of the checkout when there is none
           if commit=$(git rev-parse --verify --quiet "$REF^{commit}"); then
             echo "source=\`$REF\` at $commit" >> "$GITHUB_OUTPUT"
           else
-            echo "source=\`nets/chaotic.nnue\` at $GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            echo "source=\`nets/stonefish.nnue\` at $GITHUB_SHA" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Tag
@@ -74,7 +74,7 @@ jobs:
         run: |
           # One date for the tag and the title (yymmdd yyyy-mm-dd)
           read -r base day <<< "$(TZ=Asia/Ho_Chi_Minh date '+%y%m%d %Y-%m-%d')"
-          title="Chaotic $day"
+          title="Stonefish $day"
           if [ -n "$TAG" ]; then
             if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
               echo "::error::The tag $TAG exists"
@@ -86,7 +86,7 @@ jobs:
             n=2
             while git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; do
               tag="$base-$n"
-              title="Chaotic $day-$n"
+              title="Stonefish $day-$n"
               n=$((n + 1))
             done
           fi
@@ -115,16 +115,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: chaotic-*
+          pattern: stonefish-*
           merge-multiple: true
           path: dist
 
       - name: Check the archives (all there, network of the ref)
         working-directory: dist
         run: |
-          for a in chaotic-ubuntu-x86-64-universal.tar chaotic-ubuntu-arm64-universal.tar; do
+          for a in stonefish-ubuntu-x86-64-universal.tar stonefish-ubuntu-arm64-universal.tar; do
             [ -f "$a" ] || { echo "::error::$a is missing"; exit 1; }
-            sum=$(tar -xOf "$a" ./chaotic.nnue | sha256sum | cut -d ' ' -f 1)
+            sum=$(tar -xOf "$a" ./stonefish.nnue | sha256sum | cut -d ' ' -f 1)
             if [ "$sum" != "$SHA256" ]; then
               echo "::error::$a does not hold the network of $NET_SOURCE ($SHA256)"
               exit 1
@@ -135,20 +135,20 @@ jobs:
       - name: Create the release
         run: |
           {
-            echo "Network: \`chaotic.nnue\`, sha256 \`$SHA256\` ($NET_SOURCE), embedded in every"
+            echo "Network: \`stonefish.nnue\`, sha256 \`$SHA256\` ($NET_SOURCE), embedded in every"
             echo "binary and also in every archive next to it. The engine loads \`EvalFile\` first (by default"
-            echo "\`chaotic.nnue\` in the current directory or next to the binary); when it is empty, missing or not"
+            echo "\`stonefish.nnue\` in the current directory or next to the binary); when it is empty, missing or not"
             echo "a network, it falls back on the embedded one."
             echo
             echo "Linux x86-64 and arm64 universal binaries: each holds a build per instruction set and runs the best"
-            echo "one for the CPU (\`CHAOTIC_UNIVERSAL_ARCH=list ./chaotic\` lists them; \`compiler\` names the one"
+            echo "one for the CPU (\`STONEFISH_UNIVERSAL_ARCH=list ./stonefish\` lists them; \`compiler\` names the one"
             echo "running). Every build gives the same evaluations."
-            echo "Chaotic is distributed under the GNU GPL v3 (Copying.txt); its authors are in AUTHORS."
+            echo "Stonefish is distributed under the GNU GPL v3 (Copying.txt); its authors are in AUTHORS."
             echo
             echo "Code: $GITHUB_SHA (branch \`$GITHUB_REF_NAME\`)."
           } > notes.md
 
-          gh release create "$TAG" dist/chaotic-* \
+          gh release create "$TAG" dist/stonefish-* \
             --target "$GITHUB_SHA" \
             --title "$TITLE" \
             --notes-file notes.md

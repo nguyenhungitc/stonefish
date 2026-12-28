@@ -1,6 +1,6 @@
-# Local fishtest for Chaotic
+# Local fishtest for Stonefish
 
-A web interface to queue tests of Chaotic patches and play them with an SPRT,
+A web interface to queue tests of Stonefish patches and play them with an SPRT,
 on **a single machine**: there are no distributed workers, user accounts or approvals. The server builds both
 engines, plays the games on the local cores, and stops the test when the SPRT
 decides.
@@ -9,13 +9,13 @@ decides.
   green when the SPRT passes, red when it fails, yellow while running.
 * New test form: repository (any fork, `owner/repo` or a local path), test and
   base branch / tag / commit, networks, UCI options, build options
-  (`NAME=value` items given to CMake as `-DNAME=value`, such as `CHAOTIC_LTO=ON`),
+  (`NAME=value` items given to CMake as `-DNAME=value`, such as `STONEFISH_LTO=ON`),
   time control, SPRT bounds or a fixed number of games, priority.
 * Test page: Elo, nElo, LOS, LLR graph, build log and benches, stop / resume /
   rerun / delete, diff (local, and a link to GitHub), the games as text.
 * Networks page: upload networks (`.hnn` from `train/train.py`, or compressed
   `.nnue`), fetch the default
-  one (`chaotic.nnue` of the hidden ref `refs/assets/net`, published by
+  one (`stonefish.nnue` of the hidden ref `refs/assets/net`, published by
   `scripts/push_net.sh`).
 * Optional **SPSA tuning**.
 * **Settings page**: pause / resume the runner, games at a time, build options,
@@ -30,9 +30,9 @@ python fishtest/fishtest.py
 ```
 
 Then open <http://127.0.0.1:6543>. Requirements: Python 3.11+, git, CMake 3.20+
-and a C++20 compiler (the same as to build Chaotic). fishtest runs from a clone of
+and a C++20 compiler (the same as to build Stonefish). fishtest runs from a clone of
 the repository: it plays the games with `tools/match.py` and the referee of
-`tools/native` and `tools/chaotic`, whose library it takes from `$CHAOTIC_NATIVE_LIBRARY`, else `build/lib` of the clone,
+`tools/native` and `tools/stonefish`, whose library it takes from `$STONEFISH_NATIVE_LIBRARY`, else `build/lib` of the clone,
 else compiles it once into the data directory (`g++` or `$CXX`). Tested on Linux.
 
 Everything except the address and the data directory can then be changed on
@@ -72,20 +72,20 @@ or an existing local directory, and the architecture a plain word.
    resolved to commits, so a test always plays the commits it was submitted
    with.
 2. **Build.** The runner takes the pending test with the highest priority (then
-   the oldest), and builds each commit with CMake (target `chaotic`, Release, the
+   the oldest), and builds each commit with CMake (target `stonefish`, Release, the
    architecture and the build options of the test). The engine may be at the
    root of the commit or in `engine/`. Commits from before the engine was named
-   Chaotic have no target `chaotic` and cannot be tested. Builds are cached per commit,
+   Stonefish have no target `stonefish` and cannot be tested. Builds are cached per commit,
    options and architecture. It then checks that each engine starts and
    searches with its network, and runs `bench` (shown on the test page; it
    depends on the network too, so it is a commit signature only with the same
-   network). A UCI option of the test that an engine does not have (Chaotic answers
+   network). A UCI option of the test that an engine does not have (Stonefish answers
    `info string unknown option`) or a network it cannot load stops the test
    with an error instead of being ignored.
 3. **Play.** Game pairs run in parallel, each played by `play_game` of
    [`tools/match.py`](../tools/match.py), with the rules referee of
-   [`tools/native`](../tools/native) and [`tools/chaotic`](../tools/chaotic):
-   * both games of a pair use the **same hidden deal** (`deal` of `tools/chaotic/referee.py`) and
+   [`tools/native`](../tools/native) and [`tools/stonefish`](../tools/stonefish):
+   * both games of a pair use the **same hidden deal** (`deal` of `tools/stonefish/referee.py`) and
      the **same random opening** (2–6 random plies by default, chosen by the
      harness; they take no face-down piece and leave no king open), colours swapped: the luck of the deal mostly cancels within a pair;
    * each engine only knows what its side knows: reveals are public, a
@@ -142,14 +142,14 @@ only printed and never stops a test. With Docker, add
 ## Docker
 
 ```
-docker run -d --name fishtest -p 6543:6543 -v fishtest-data:/data nguyenhungitc/chaotic-fishtest
+docker run -d --name fishtest -p 6543:6543 -v fishtest-data:/data nguyenhungitc/stonefish-fishtest
 ```
 
 The image contains Python, git, CMake and g++, the referee (its library built
 into the image), `tools/match.py` and `tools/sprt.py`: the engines are compiled in the container
 when a test starts (`-march=native`, so for the CPU of the machine running it),
 and everything else is kept in the `/data` volume. Options of
-`fishtest.py` can be appended (`... chaotic-fishtest --concurrency 15`), and
+`fishtest.py` can be appended (`... stonefish-fishtest --concurrency 15`), and
 most of them changed later on the Settings page. The page listens on all
 addresses in the container: set a password on the Settings page (or
 `-e FISHTEST_PASSWORD=...`) if the port is reachable by others.
@@ -160,7 +160,7 @@ older image (which ran as root) holds files of root, so give them to the new
 user once, with the container stopped:
 
 ```
-docker run --rm -u 0 --entrypoint chown -v fishtest-data:/data nguyenhungitc/chaotic-fishtest -R fishtest:fishtest /data
+docker run --rm -u 0 --entrypoint chown -v fishtest-data:/data nguyenhungitc/stonefish-fishtest -R fishtest:fishtest /data
 ```
 
 A directory of the host mounted on `/data` must be writable by uid 1000
@@ -170,14 +170,14 @@ the directory (`docker run --user "$(id -u):$(id -g)" ...`).
 To build it yourself, from the root of the repository:
 
 ```
-docker build -f fishtest/Dockerfile -t chaotic-fishtest .
+docker build -f fishtest/Dockerfile -t stonefish-fishtest .
 ```
 
 The image is for `linux/amd64` and `linux/arm64` (Docker picks the one of the
 machine). The workflow `.github/workflows/fishtest-docker.yml` builds each on a
 runner of that architecture, checks that the pages answer, that the referee's
 library loads and that the image compiles the engine (perft 3), and pushes it to
-Docker Hub as `nguyenhungitc/chaotic-fishtest:latest` whenever `fishtest/`,
+Docker Hub as `nguyenhungitc/stonefish-fishtest:latest` whenever `fishtest/`,
 `tools/match.py`, `tools/sprt.py` or the referee changes on `pro`, or when it is started
 by hand. Only `latest` is kept: the workflow deletes the other tags of the
 image.
@@ -223,7 +223,7 @@ DarkLmr,100,0,200,10,0.002
 ```
 
 * `name,start,min,max,c_end,r_end`;
-* or just the name of a UCI spin option of Chaotic, such as `ChanceK` or
+* or just the name of a UCI spin option of Stonefish, such as `ChanceK` or
   `DarkLmr` (`uci` lists them all): its default, min and max are read
   from the engine, with `c_end = (max - min) / 20` and `r_end = 0.002`.
 

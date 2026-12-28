@@ -3,22 +3,22 @@
 
 The net: piece-square features (no king buckets: a king may be face down) + 32 urn thresholds (no face-down variant doubling), the head
 (pairwise FT product, 16 layer stacks by piece count x face-down pieces, W -> 16 -> [sqr, crelu] -> 32 -> 1 + skip,
-16-bucket PSQT, post-processing). Exported as a raw CHAOTNN1 file (best.hnn, last.hnn) that EvalFile takes as it is;
-tools/hnn/chaotic_netpack z packs it into the smaller compressed .nnue.
+16-bucket PSQT, post-processing). Exported as a raw STONENN1 file (best.hnn, last.hnn) that EvalFile takes as it is;
+tools/hnn/stonefish_netpack z packs it into the smaller compressed .nnue.
 
 Target in win-probability space: wt * sigmoid(teacher / K) + ws * sigmoid(score / K) + wr * (result + 1) / 2, K fitted
 on the data (--k to fix it). The teacher is optional (--wt 0): an HNN net with the standard head (.hnn, or a compressed
-.nnue, decoded with tools/hnn/chaotic_netpack), evaluated exactly as the engine does (hnn_ref.py).
+.nnue, decoded with tools/hnn/stonefish_netpack), evaluated exactly as the engine does (hnn_ref.py).
 
 The next net of a published one: --init NET (the .nnue or .hnn file) starts from its weights exactly, with its own
 width, head and threat features (hnn_file.py); scripts/pipeline.sh does this for the first
 generation.
 
-Threat features (threats.py, the CHAOTTH1 trailer): one int8 row of Wt lanes per active attack (attacker and victim
+Threat features (threats.py, the STONETH1 trailer): one int8 row of Wt lanes per active attack (attacker and victim
 pieces and squares), added into the first Wt lanes of the accumulator. A net of a file that has them trains them; --threats
 WT adds them, as zero rows (the net starts as it was), to a net without them (--init, or a new net).
 
-  python3 train/train.py data/gen0*.bin --val-file data/val0.bin --init nets/chaotic.nnue --wt 0 --ws 0.7 --wr 0.3 \
+  python3 train/train.py data/gen0*.bin --val-file data/val0.bin --init nets/stonefish.nnue --wt 0 --ws 0.7 --wr 0.3 \
       --epochs 3 --out runs/gen1
 
 Input pipeline options (non-stream mode):
@@ -31,7 +31,7 @@ Input pipeline options (non-stream mode):
 
 A new net from scratch (another width or head), with a teacher net or without (--wt 0):
 
-  python3 train/train.py DATA.bin ... --val-file VAL.bin --teacher nets/chaotic.nnue --width 512 \
+  python3 train/train.py DATA.bin ... --val-file VAL.bin --teacher nets/stonefish.nnue --width 512 \
       [--l1 32 --l2 64 --sq2] --epochs 3 --out runs/hnn512
 
 --l1/--l2/--sq2: a head other than the standard L1 16, L2 32 (version-3 file).
@@ -189,7 +189,7 @@ class HNN(nn.Module):
 
     @staticmethod
     def from_net(path):
-        """The weights of a net file: raw .hnn, or a compressed .nnue (decoded with chaotic_netpack). Exported again, they
+        """The weights of a net file: raw .hnn, or a compressed .nnue (decoded with stonefish_netpack). Exported again, they
         give the same file (hnn_file.py), so training continues exactly from that net."""
         magic = open(path, "rb").read(8)
         d = HF.read(unpack_net(path) if magic in NETPACK_MAGICS else path)
@@ -278,7 +278,7 @@ class HNN(nn.Module):
 
     @torch.no_grad()
     def export(self, path):
-        """The CHAOTNN1 file of the weights (version 1 for the standard head, else 3), as src/hnn/hnnue.cpp reads it."""
+        """The STONENN1 file of the weights (version 1 for the standard head, else 3), as src/hnn/hnnue.cpp reads it."""
         W, L1, L2, L2IN = self.W, self.L1, self.L2, self.L2IN
         w = self.ft.detach()
         q = lambda t, s, lo, hi, dt: torch.clamp(torch.round(t * s), lo, hi).cpu().numpy().astype(dt)
@@ -362,21 +362,21 @@ def load_records_gpu(paths, max_records, keep_captures, dev, min_ply=0):
 
 
 # ---------------------------------------------------------------- teacher loading (an HNN net)
-HNN_MAGIC, NETPACK_MAGICS = b"CHAOTNN1", (b"CHAOTNZ1", b"CHAOTNL1")
+HNN_MAGIC, NETPACK_MAGICS = b"STONENN1", (b"STONENZ1", b"STONENL1")
 
 
 def unpack_net(path):
-    """Decompress a CHAOTNZ1 / CHAOTNL1 net to a temporary .hnn with tools/hnn/chaotic_netpack.
-    The tool is taken from $CHAOTIC_NETPACK, from PATH, or compiled from tools/hnn/netpack_tool.cpp ($CXX, default g++)."""
+    """Decompress a STONENZ1 / STONENL1 net to a temporary .hnn with tools/hnn/stonefish_netpack.
+    The tool is taken from $STONEFISH_NETPACK, from PATH, or compiled from tools/hnn/netpack_tool.cpp ($CXX, default g++)."""
     import shutil, subprocess, tempfile
     here = Path(__file__).resolve().parent
     tmp = Path(tempfile.mkdtemp(prefix="hnn_teacher_"))
-    tool = os.environ.get("CHAOTIC_NETPACK") or shutil.which("chaotic_netpack")
+    tool = os.environ.get("STONEFISH_NETPACK") or shutil.which("stonefish_netpack")
     if not tool:
         src = here.parent / "tools" / "hnn" / "netpack_tool.cpp"
         if not src.exists():
-            raise SystemExit(f"{path}: compressed net; set CHAOTIC_NETPACK to a built chaotic_netpack or pass the decoded .hnn")
-        tool = str(tmp / "chaotic_netpack")
+            raise SystemExit(f"{path}: compressed net; set STONEFISH_NETPACK to a built stonefish_netpack or pass the decoded .hnn")
+        tool = str(tmp / "stonefish_netpack")
         subprocess.run([os.environ.get("CXX", "g++"), "-std=c++20", "-O2", f"-I{here.parent / 'src' / 'hnn'}", str(src),
                         "-o", tool], check=True)
     out = tmp / "teacher.hnn"
@@ -399,12 +399,12 @@ class HnnTeacher:
 def load_teacher(args, dev):
     if not args.teacher:
         assert args.wt == 0 and args.wt_end in (None, 0), \
-            "--teacher is required unless --wt 0 (and no --wt-end); e.g. --teacher nets/chaotic.nnue"
+            "--teacher is required unless --wt 0 (and no --wt-end); e.g. --teacher nets/stonefish.nnue"
         print("no teacher (--wt 0)", flush=True)
         return None
     magic = open(args.teacher, "rb").read(8)
     if magic not in NETPACK_MAGICS + (HNN_MAGIC,):
-        raise SystemExit(f"{args.teacher}: not an HNN net (CHAOTNN1, CHAOTNL1, CHAOTNZ1)")
+        raise SystemExit(f"{args.teacher}: not an HNN net (STONENN1, STONENL1, STONENZ1)")
     path = unpack_net(args.teacher) if magic in NETPACK_MAGICS else args.teacher
     t = HnnTeacher(path, dev)
     print(f"teacher: HNN net {args.teacher}", flush=True)

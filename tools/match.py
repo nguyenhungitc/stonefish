@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Lean refereed match runner for Chaotic development (chaotic jieqi).
+"""Lean refereed match runner for Stonefish development (chaotic jieqi).
 
-Referee: the project's native rules library (tools/native/chaotic), which also writes what each side is told: reveals
+Referee: the project's native rules library (tools/native/stonefish), which also writes what each side is told: reveals
 are public; a captured face-down piece is shown to the capturer only.
-Truth: seeded hidden deals (chaotic.referee.deal). Games are played in duplicate pairs (same deal, colours swapped).
+Truth: seeded hidden deals (stonefish.referee.deal). Games are played in duplicate pairs (same deal, colours swapped).
 
 Usage example:
-  python3 tools/match.py --engine new=build/chaotic --engine old=/path/to/other/chaotic:Threads=1 \
+  python3 tools/match.py --engine new=build/stonefish --engine old=/path/to/other/stonefish:Threads=1 \
       --games 200 --movetime 200 --concurrency 4 --out runs/test1
 
 An engine is name=path[:Option=value,...] or name=random (uniformly random legal moves). Options that start with '@'
@@ -27,10 +27,10 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-if "chaotic" not in sys.modules:  # the referee's Python side, tools/chaotic (next to this file)
+if "stonefish" not in sys.modules:  # the referee's Python side, tools/stonefish (next to this file)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from chaotic.referee import ChaoticGame, ChaoticRules, Verdict, Viewer, deal  # noqa: E402
+from stonefish.referee import StonefishGame, StonefishRules, Verdict, Viewer, deal  # noqa: E402
 
 START_FEN = "xxxxxxxxx/9/1x5x1/x1x1x1x1x/9/9/X1X1X1X1X/1X5X1/9/XXXXXXXXX w R2A2C2P5N2B2K1r2a2c2p5n2b2k1 0 1 0 0 - -"
 RED, BLACK = Viewer.RED, Viewer.BLACK
@@ -55,7 +55,7 @@ class Engine:
         self.send("isready")
         seen = []
         self.wait_for("readyok", 30, seen)
-        # A network that was named and not loaded (Chaotic then falls back on its embedded one): no game.
+        # A network that was named and not loaded (Stonefish then falls back on its embedded one): no game.
         failed = [line for line in seen if "EvalFile load failed" in line]
         if failed:
             self.close()
@@ -211,7 +211,7 @@ def opening_move(rules, game, dark, rnd):
     for mv in moves:
         if square(mv[2:4]) in dark:
             continue
-        with ChaoticGame(rules, fen) as trial:
+        with StonefishGame(rules, fen) as trial:
             if trial.play(mv[:4] + dark.get(square(mv[:2]), "")) is Verdict.ACCEPTED and not trial.state().mover_exposed:
                 return mv
     return moves[0]
@@ -257,7 +257,7 @@ def play_game(rules, truth, red_spec, black_spec, go_args, hash_mb, threads, mov
                     own_go[color] = f"{limit} {harness[limit]}"
                     own_timeout[color] = int(harness[limit]) / 1000 * 3 + 5 if limit == "movetime" else 600
             ponders[color] = bool(int(harness["ponder"])) if "ponder" in harness else ponder
-        with ChaoticGame(rules) as game:
+        with StonefishGame(rules) as game:
             while True:
                 state = game.state()
                 side = RED if state.red_to_move else BLACK
@@ -421,7 +421,7 @@ def main():
     if not out.is_absolute():
         out = ROOT / out
     out.mkdir(parents=True, exist_ok=True)
-    rules = ChaoticRules()
+    rules = StonefishRules()
     npairs = (args.games + 1) // 2
     rng = random.Random(args.seed)
     seeds = [rng.getrandbits(63) for _ in range(npairs)]

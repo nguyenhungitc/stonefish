@@ -1,9 +1,9 @@
 """Referee: plays chaotic jieqi game pairs between the new and the base engine.
 
 The games are played by tools/match.py (play_game), with the rules referee of the repository
-(tools/native, through tools/chaotic):
+(tools/native, through tools/stonefish):
 
-* the two games of a pair use the same hidden deal (chaotic.referee.deal) and the same random opening, with
+* the two games of a pair use the same hidden deal (stonefish.referee.deal) and the same random opening, with
   colours swapped, which removes most of the luck of the reveals;
 * each engine only gets what its side knows: reveals are public, the identity of a captured face-down
   piece is only told to the capturer (unless full_info);
@@ -44,20 +44,20 @@ def _load_package(name: str, directory: Path):
 
 
 def _load_match():
-    """tools/match.py and tools/chaotic, loaded from their files: tools/ is not put on sys.path, where its
+    """tools/match.py and tools/stonefish, loaded from their files: tools/ is not put on sys.path, where its
     spsa.py would hide fishtest's."""
-    _load_package("chaotic", ROOT / "tools" / "chaotic")
-    if "chaotic_match" in sys.modules:
-        return sys.modules["chaotic_match"]
-    spec = importlib.util.spec_from_file_location("chaotic_match", ROOT / "tools" / "match.py")
+    _load_package("stonefish", ROOT / "tools" / "stonefish")
+    if "stonefish_match" in sys.modules:
+        return sys.modules["stonefish_match"]
+    spec = importlib.util.spec_from_file_location("stonefish_match", ROOT / "tools" / "match.py")
     mod = importlib.util.module_from_spec(spec)
-    sys.modules["chaotic_match"] = mod
+    sys.modules["stonefish_match"] = mod
     spec.loader.exec_module(mod)
     return mod
 
 
 M = _load_match()
-from chaotic.referee import ChaoticRules, deal  # noqa: E402
+from stonefish.referee import StonefishRules, deal  # noqa: E402
 
 MAX_PLIES = 1000
 RESULT_STR = {1: "1-0", 0: "1/2-1/2", -1: "0-1"}
@@ -147,7 +147,7 @@ def worker_init(cfg: dict):
     _W["cfg"] = cfg
     _W["error"] = None
     try:
-        _W["rules"] = ChaoticRules()
+        _W["rules"] = StonefishRules()
     except Exception as e:      # reported by play_pair (a failing initializer would loop)
         _W["error"] = f"cannot load the referee library: {e}"
     import signal
@@ -199,7 +199,7 @@ def spin_options(binary: str) -> dict:
 
 def check_engine(binary: str, side: dict, threads: int, hash_mb: int) -> str:
     """Starts the engine with its options and searches the start position: '' when it works, or the error.
-    Chaotic answers an option it does not have with 'info string unknown option NAME', and a net it cannot
+    Stonefish answers an option it does not have with 'info string unknown option NAME', and a net it cannot
     load with 'info string EvalFile load failed'."""
     import queue
     import time
@@ -242,8 +242,8 @@ def check_engine(binary: str, side: dict, threads: int, hash_mb: int) -> str:
 def check_referee() -> str:
     """Loads the referee library and makes the deal of a seed: '' when it works, or the error."""
     try:
-        ChaoticRules()
+        StonefishRules()
         deal(1)
         return ""
     except Exception as ex:
-        return f"{ex} (CHAOTIC_NATIVE_LIBRARY={os.environ.get('CHAOTIC_NATIVE_LIBRARY')})"
+        return f"{ex} (STONEFISH_NATIVE_LIBRARY={os.environ.get('STONEFISH_NATIVE_LIBRARY')})"

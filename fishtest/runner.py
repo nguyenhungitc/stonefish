@@ -197,7 +197,7 @@ class Runner:
         err = G.check_referee()
         if err:
             raise ValueError(f"the referee does not work:\n{err}")
-        log(f"referee: {os.environ.get('CHAOTIC_NATIVE_LIBRARY')}\n")
+        log(f"referee: {os.environ.get('STONEFISH_NATIVE_LIBRARY')}\n")
 
         if run["test_type"] == "spsa" and not run["spsa"].get("params"):
             params = P.resolve(P.parse_params(run["spsa"].get("text", "")),

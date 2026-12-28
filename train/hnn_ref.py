@@ -1,7 +1,7 @@
-"""Exact numpy re-implementation of the engine's integer inference for HNN small nets (src/hnn/hnnue.cpp, CHAOTNN1 files):
+"""Exact numpy re-implementation of the engine's integer inference for HNN small nets (src/hnn/hnnue.cpp, STONENN1 files):
 piece-square, urn threshold and palace inputs, the pairwise FT product and the 16 layer stacks (hnnue.h).
 Bit-identical to the engine, for version-1 nets (the standard head L1 16, L2 32), with or without the threat features
-of a CHAOTTH1 trailer (threats.py). train.py takes such a net as its teacher (--teacher).
+of a STONETH1 trailer (threats.py). train.py takes such a net as its teacher (--teacher).
 
   net = Net(path); d = features(records, net.scheme); acc, ps = accumulate(net, d['feats'], d['board'])
   x = ft_out(acc, d['stm']); pos, _ = heads(net, x, d['bucket'])
@@ -16,7 +16,7 @@ import torch
 import records as T
 import threats as TH
 
-MAGIC = b"CHAOTNN1"
+MAGIC = b"STONENN1"
 NPSQT = 16
 PIECE_FEATS = 16 * 90
 URN_SIDE = 16
@@ -48,7 +48,7 @@ def palace_index(p, home):
 class Net:
     def __init__(self, path):
         b = open(path, "rb").read()
-        assert b[:8] == MAGIC, "not a CHAOTNN1 file"
+        assert b[:8] == MAGIC, "not a STONENN1 file"
         version, w, nf, scheme, npsqt, nst, l1, l2 = struct.unpack_from("<8I", b, 8)
         assert version == 1 and npsqt == 16 and nst == 16 and l1 == 16 and l2 == 32 and nf == nfeat(scheme), "bad header"
         self.W, self.scheme, self.nfeat = w, scheme, nf

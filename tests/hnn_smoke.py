@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Smoke test of the HNN evaluator (src/hnn/): writes a small net of pseudo-random weights in the raw CHAOTNN1
+"""Smoke test of the HNN evaluator (src/hnn/): writes a small net of pseudo-random weights in the raw STONENN1
 format, loads it and compares the static evaluation of the positions of one game with reference values for the
 same file, computed by train/hnn_ref.py. Then the same with palace inputs
-(input scheme 1), and with these and threat features (a CHAOTTH1 trailer of 64 lanes). With --print the values are printed instead of
+(input scheme 1), and with these and threat features (a STONETH1 trailer of 64 lanes). With --print the values are printed instead of
 checked.
 
-    python3 tests/hnn_smoke.py build/chaotic
+    python3 tests/hnn_smoke.py build/stonefish
 """
 import os
 import struct
@@ -45,7 +45,7 @@ def write_net(path, palaces=False, threats=False):
         return [lo + next(g) % span for _ in range(n)]
 
     with open(path, "wb") as f:
-        f.write(b"CHAOTNN1" + struct.pack("<8I", 1, W, nfeat, int(palaces), 16, 16, 16, 32))
+        f.write(b"STONENN1" + struct.pack("<8I", 1, W, nfeat, int(palaces), 16, 16, 16, 32))
         f.write(struct.pack(f"<{W}h", *ints(W, -30, 119)))
         for _ in range(nfeat):
             f.write(struct.pack(f"<{W}h", *ints(W, -24, 24)))
@@ -61,7 +61,7 @@ def write_net(path, palaces=False, threats=False):
             g = lcg(20261201)
             block = bytes((next(g) % 25 - 12) & 0xFF for _ in range(THR_BLOCK))
             n = THR_DIMS * THR_WT
-            f.write(b"CHAOTTH1" + struct.pack("<4I", THR_DIMS, THR_WT, 0, 0) + (block * (n // THR_BLOCK + 1))[:n])
+            f.write(b"STONETH1" + struct.pack("<4I", THR_DIMS, THR_WT, 0, 0) + (block * (n // THR_BLOCK + 1))[:n])
 
 
 def evals(engine, net):

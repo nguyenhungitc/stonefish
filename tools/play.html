@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chaotic board</title>
+<title>Stonefish board</title>
 <style>
 :root {
   --bg: #f3efe7; --panel: #fffdf9; --ink: #2a241c; --muted: #7b7163; --line: #dcd3c3; --accent: #9b3b24;
@@ -99,7 +99,7 @@ input[type=number] { font: inherit; width: 6.5em; padding: 4px 6px; border: 1px 
     <svg id="board" viewBox="0 0 572 640" role="img" aria-label="Chaotic jieqi board"></svg>
   </section>
   <aside>
-    <header><h1>Chaotic jieqi against Chaotic</h1><span id="engname"></span></header>
+    <header><h1>Chaotic jieqi against Stonefish</h1><span id="engname"></span></header>
     <div class="clock" id="clk-top"><span class="who"><span class="dot"></span><span class="name"></span></span><span class="time"></span></div>
     <div id="status" aria-live="polite">Connecting…</div>
     <div id="pools"></div>
@@ -166,8 +166,8 @@ const $ = id => document.getElementById(id);
 const svg = $('board');
 let S = null, sel = null, recvAt = 0, sending = false, shownMoves = -1;
 
-function load(key, dflt) { try { const v = localStorage.getItem('chaotic.' + key); return v === null ? dflt : v === '1'; } catch (e) { return dflt; } }
-function save(key, on) { try { localStorage.setItem('chaotic.' + key, on ? '1' : '0'); } catch (e) { /* private window */ } }
+function load(key, dflt) { try { const v = localStorage.getItem('stonefish.' + key); return v === null ? dflt : v === '1'; } catch (e) { return dflt; } }
+function save(key, on) { try { localStorage.setItem('stonefish.' + key, on ? '1' : '0'); } catch (e) { /* private window */ } }
 const opt = {letters: load('letters', false), think: load('think', false)};
 
 function el(name, attrs, parent) {
@@ -268,7 +268,7 @@ function renderClocks() {
   if (!S || S.none) { top.hidden = bot.hidden = true; return; }
   top.hidden = bot.hidden = false;
   const bot_side = S.human, top_side = S.human === 'red' ? 'black' : 'red';
-  for (const [box, side, name] of [[top, top_side, 'Chaotic'], [bot, bot_side, 'You']]) {
+  for (const [box, side, name] of [[top, top_side, 'Stonefish'], [bot, bot_side, 'You']]) {
     box.querySelector('.dot').className = 'dot ' + side;
     box.querySelector('.name').textContent = name + ' · ' + side;
     const t = box.querySelector('.time');
@@ -301,10 +301,10 @@ function renderSide() {
     const why = {'king-captured': 'king captured', 'own-king-captured': 'own king captured face down', stalemate: 'no move left', 'perpetual-check': 'perpetual check', 'perpetual-chase': 'perpetual chase',
                  'repetition-loss': 'repetition with face-down pieces left', 'move-limit': '40 moves each without a reveal or a capture', RESIGNATION: 'resignation',
                  TIME_FORFEIT: 'engine out of time', ABANDONED: 'abandoned'}[S.reason] || S.reason;
-    st.textContent = (S.reason === 'ABANDONED' ? 'Game abandoned' : S.result === 0.5 ? 'Draw' : youWin ? 'You win' : 'Chaotic wins') + ' · ' + why;
+    st.textContent = (S.reason === 'ABANDONED' ? 'Game abandoned' : S.result === 0.5 ? 'Draw' : youWin ? 'You win' : 'Stonefish wins') + ' · ' + why;
   } else if (S.turn === S.human) st.textContent = (S.check ? 'Check. ' : '') + 'Your move' + (S.own_quiet[S.human] >= 10 ? ' · 10-move limit: reveal or capture' : '');
-  else st.textContent = 'Chaotic is thinking…';
-  document.title = S && !S.none && !S.over && S.turn === S.human ? 'Your move · Chaotic board' : 'Chaotic board';
+  else st.textContent = 'Stonefish is thinking…';
+  document.title = S && !S.none && !S.over && S.turn === S.human ? 'Your move · Stonefish board' : 'Stonefish board';
   $('btn-resign').disabled = !S || S.none || S.over;
 
   // identities not yet seen, by colour
@@ -370,7 +370,7 @@ function renderSide() {
 function render() { renderBoard(); renderClocks(); renderSide(); }
 
 async function post(path, data) {
-  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Chaotic': '1'}, body: JSON.stringify(data)});
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Stonefish': '1'}, body: JSON.stringify(data)});
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
   return j;

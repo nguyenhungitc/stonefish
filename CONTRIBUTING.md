@@ -1,11 +1,11 @@
-# Contributing to Chaotic
+# Contributing to Stonefish
 
-Welcome to the Chaotic project! Chaotic is a free UCI engine for **chaotic jieqi**
+Welcome to the Stonefish project! Stonefish is a free UCI engine for **chaotic jieqi**
 (揭棋, xiangqi with face-down pieces, those of both sides shuffled together). Our goal is simple: **luck is a skill too**.
 
 ## About this project (please read)
 
-Chaotic was started by a Jieqi enthusiast who is **not a professional C++
+Stonefish was started by a Jieqi enthusiast who is **not a professional C++
 programmer** and who develops much of the code together with an AI assistant
 (Claude). That means:
 
@@ -23,7 +23,7 @@ programmer** and who develops much of the code together with an AI assistant
 
 - [Ways to help](#ways-to-help)
 - [Wanted list](#wanted-list)
-- [Building Chaotic](#building-chaotic)
+- [Building Stonefish](#building-stonefish)
 - [Reporting issues](#reporting-issues)
 - [Submitting pull requests](#submitting-pull-requests)
 - [Testing your change](#testing-your-change)
@@ -36,7 +36,7 @@ programmer** and who develops much of the code together with an AI assistant
 
 ### I love Jieqi, but I don't write code
 
-- **Play against Chaotic** (with the local board, `python3 tools/play.py`, or
+- **Play against Stonefish** (with the local board, `python3 tools/play.py`, or
   in a GUI that supports Jieqi and the notation described in the
   [README](./README.md#uci-protocol)) and tell us where it plays badly: reveals
   it should not make, captures it should not take, endgames it misjudges. Send
@@ -60,7 +60,7 @@ programmer** and who develops much of the code together with an AI assistant
 
 ### I know AI, machine learning or NNUE
 
-Chaotic needs a strong Jieqi network, and the network is where a lot of the
+Stonefish needs a strong Jieqi network, and the network is where a lot of the
 strength will come from. You can help with:
 
 - **Network training and data.** Self-play data generation (`selfplay`),
@@ -102,7 +102,7 @@ one so that we don't duplicate work.
 3. **Check `ChanceK`**, the scale at which chance outcomes are averaged,
    against the score scale of the current network (`scripts/datatool.py
    fit-k` on its self-play data), and report what you find.
-4. **A shared testing setup.** Chaotic has a local, single-machine
+4. **A shared testing setup.** Stonefish has a local, single-machine
    [fishtest](./fishtest/README.md), but no distributed testing framework yet.
    A simple, reliable way for volunteers to donate CPU time to SPRT tests
    would speed up progress a lot.
@@ -115,7 +115,7 @@ one so that we don't duplicate work.
    `tools/match.py` (refereed, colour-swapped pairs on seeded deals), with
    clearly stated conditions (time control, hardware, network, deals).
 
-## Building Chaotic
+## Building Stonefish
 
 See the [Compiling](./README.md#compiling) section of the README. In short:
 
@@ -126,25 +126,25 @@ cmake --build build -j4
 ```
 
 `sh scripts/net.sh` fetches the **chaotic jieqi network** of the hidden ref
-`refs/assets/net` into `nets/chaotic.nnue`, which the build embeds in the
-binary (CMake `CHAOTIC_EMBED_NET`; without the file CMake warns and the binary
+`refs/assets/net` into `nets/stonefish.nnue`, which the build embeds in the
+binary (CMake `STONEFISH_EMBED_NET`; without the file CMake warns and the binary
 embeds none; none is published yet). The engine loads the file `EvalFile` names first (by default
-`chaotic.nnue` in the working directory or next to the binary) and falls back
+`stonefish.nnue` in the working directory or next to the binary) and falls back
 on the embedded network (see [Network](./README.md#network)). Networks of other
 engines do not work.
 
 The default build is for the build machine (`-march=native`). The published
 binaries are universal binaries for Linux x86-64 and arm64
-(`-DCHAOTIC_UNIVERSAL=ON`, see [Universal
+(`-DSTONEFISH_UNIVERSAL=ON`, see [Universal
 binary](./README.md#universal-binary)): one build per instruction set, the
 best one chosen at startup. The network evaluator has kernels for AVX-512,
 AVX-VNNI, AVX2, SSE and NEON and must give the same values with every one of
 them: a change to `src/hnn/` or one that is specific to an instruction set
 should be checked with the builds it affects, e.g. with
-`python3 tests/universal_smoke.py build/chaotic` on a universal binary (every
+`python3 tests/universal_smoke.py build/stonefish` on a universal binary (every
 build the CPU runs: perft, the bench signature, the network evaluator, the
-embedded network), with `CHAOTIC_UNIVERSAL_ARCH=<build>`, or for builds the
-CPU lacks under Intel SDE (`sde64 -adl -- build/chaotic ...`).
+embedded network), with `STONEFISH_UNIVERSAL_ARCH=<build>`, or for builds the
+CPU lacks under Intel SDE (`sde64 -adl -- build/stonefish ...`).
 `UNIVERSAL=1 bash tools/check_all.sh` also builds and checks a universal
 binary.
 
@@ -168,13 +168,13 @@ welcome in the issue tracker too.
 ## Submitting pull requests
 
 - **Functional changes** (search, evaluation, move generation) must be tested
-  against the current version of Chaotic, with an SPRT test run with
+  against the current version of Stonefish, with an SPRT test run with
   [`tools/match.py`][match-link] or the local [fishtest](./fishtest/README.md).
   Include the test command, its results and the new bench signature in the
   pull request description. Any claim about the engine's strength must come
   with the match command and its records.
 - **Changes to move generation, to `Position` or to the referee** must pass
-  `chaotic_difftest` and keep the perft counts (50, 2,488, 119,536).
+  `stonefish_difftest` and keep the perft counts (50, 2,488, 119,536).
 - **Non-functional changes** (refactoring, code style, documentation,
   translations) do not need to be tested for strength, but a change to the
   engine must keep the bench signature, and one that might impact performance
@@ -203,7 +203,7 @@ other settings), and checks:
 
 - the engine's moves, checks, chase threats, counters, FENs and the end of the
   game against the referee's at every position of 1,000 seeded random games
-  (`build/chaotic_difftest N SEED`);
+  (`build/stonefish_difftest N SEED`);
 - perft 1 to 3 from the start position (50, 2,488 and 119,536);
 - the `bench` signatures: 166,769 nodes with the test network of
   `tests/testnet.py` (a fixed seeded net, independent of the published one),
@@ -217,9 +217,9 @@ other settings), and checks:
   searches give the same lines after `ucinewgame` and in a new engine;
 - random games (`tests/random_games.py`): random legal moves with random
   reveals and captures of face-down pieces, short searches along them; most
-  useful on a sanitizer build with `-DCHAOTIC_VERIFY_LEGAL` (the CI's), which checks
+  useful on a sanitizer build with `-DSTONEFISH_VERIFY_LEGAL` (the CI's), which checks
   the legality and check of every move against a full test;
-- the threat features (`build/chaotic_threattest NET GAMES SEED`, with the
+- the threat features (`build/stonefish_threattest NET GAMES SEED`, with the
   threat test network): along random games, the engine's generator of a
   move's feature changes agrees with the reference one, the active features
   before a move changed by it are those after it, and the accumulator updated
@@ -235,7 +235,7 @@ It prints a summary and fails if any step fails. The bench signature by hand:
 
 ```
 python3 tests/testnet.py testnet.hnn
-printf 'setoption name EvalFile value %s\nbench\nquit\n' "$PWD/testnet.hnn" | build/chaotic
+printf 'setoption name EvalFile value %s\nbench\nquit\n' "$PWD/testnet.hnn" | build/stonefish
 ```
 
 (`python3 tests/testnet.py testnet-threats.hnn --threats` for the second one.)
@@ -246,7 +246,7 @@ signature on purpose updates `BENCH_NODES` / `BENCH_NODES_THREATS` in
 
 Other useful checks when changing Jieqi-specific code:
 
-- Build with `-DCHAOTIC_SANITIZE=ON` (AddressSanitizer and
+- Build with `-DSTONEFISH_SANITIZE=ON` (AddressSanitizer and
   UndefinedBehaviorSanitizer, as the CI does) and run searches from positions
   with face-down pieces.
 - Compare the FEN printed by `d` for the same position reached through
@@ -258,9 +258,9 @@ Some files must stay in agreement:
 
 | What | Where | Checked by |
 |---|---|---|
-| The rules | `tools/native/` (the referee), `src/position.cpp` and `src/bitboard.*` | `chaotic_difftest` |
-| The C interface | `tools/native/include/chaotic/c_api.h` and `tools/chaotic/referee.py` | the ABI version (2), checked on load: change it with the interface |
-| The deals | `tools/chaotic/referee.py` (`deal`) | fixed seeds |
+| The rules | `tools/native/` (the referee), `src/position.cpp` and `src/bitboard.*` | `stonefish_difftest` |
+| The C interface | `tools/native/include/stonefish/c_api.h` and `tools/stonefish/referee.py` | the ABI version (2), checked on load: change it with the interface |
+| The deals | `tools/stonefish/referee.py` (`deal`) | fixed seeds |
 | The statistics | `tools/match.py` (`summarize`) and `tools/sprt.py` | |
 | The network file | `src/hnn/hnnue.cpp` (loader), `train/train.py` (export), `train/hnn_file.py` | `tests/train_smoke.py`, `tests/hnn_smoke.py` |
 | The threat features | `src/hnn/threats.cpp` (the engine), `train/threats.py` (the trainer and `train/hnn_ref.py`): the same features in the same index order | `tests/train_smoke.py` (`hnn_ref.py` against the engine), `tests/hnn_smoke.py`, `tests/threat_test.cpp` |
@@ -292,17 +292,17 @@ exceptions.
 
 ## Be kind
 
-Chaotic is a hobby project run by volunteers across different countries and
+Stonefish is a hobby project run by volunteers across different countries and
 backgrounds. Please be patient and respectful: assume good intentions, give
 constructive feedback, and remember that every expert was once a beginner.
 
 ## License
 
-By contributing to Chaotic, you agree that your contributions will be licensed
+By contributing to Stonefish, you agree that your contributions will be licensed
 under the GNU General Public License v3.0. See [Copying.txt](./Copying.txt) for
 more details.
 
-Thank you for contributing to Chaotic and helping us make it even better!
+Thank you for contributing to Stonefish and helping us make it even better!
 
-[issue-tracker-link]: https://github.com/nguyenhungitc/chaotic/issues
+[issue-tracker-link]: https://github.com/nguyenhungitc/stonefish/issues
 [match-link]: ./tools/match.py

@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -38,7 +38,7 @@
 #include <thread>
 #include <vector>
 
-namespace chaotic {
+namespace stonefish {
 
 void selfplay(std::istringstream& is);
 
@@ -74,10 +74,10 @@ const char* BENCH_FENS[] = {
 // either the engine searches with the classical evaluation and reports an error. The network of the default value
 // is loaded at the first command that needs a network (isready, go, eval, bench, ...), not at startup: a GUI or
 // match tool that sets EvalFile first does not decode the default network for nothing.
-constexpr const char* DEFAULT_NET = "chaotic.nnue";
+constexpr const char* DEFAULT_NET = "stonefish.nnue";
 
-#ifndef CHAOTIC_BUILD
-#define CHAOTIC_BUILD "unknown"
+#ifndef STONEFISH_BUILD
+#define STONEFISH_BUILD "unknown"
 #endif
 // The compiler and the instruction set of this build (`compiler`).
 std::string build_info() {
@@ -88,9 +88,9 @@ std::string build_info() {
 #else
     std::string c = "unknown";
 #endif
-    std::string b = CHAOTIC_BUILD;
-#if defined(CHAOTIC_UNIVERSAL) || defined(CHAOTIC_UNIVERSAL_SLICE)
-    b += " (universal binary; CHAOTIC_UNIVERSAL_ARCH=list lists its builds)";
+    std::string b = STONEFISH_BUILD;
+#if defined(STONEFISH_UNIVERSAL) || defined(STONEFISH_UNIVERSAL_SLICE)
+    b += " (universal binary; STONEFISH_UNIVERSAL_ARCH=list lists its builds)";
 #endif
     const EmbeddedNet e = embedded_net();
     return "compiler " + c + "\nbuild " + b + "\nembedded network " +
@@ -100,7 +100,7 @@ std::string build_info() {
 std::string exe_dir() {  // directory of the running executable with a trailing '/', "" if unknown
     std::string p;
     // A build of a universal binary runs from memory (src/universal.cpp): the binary gives its own path.
-    if (const char* u = std::getenv("CHAOTIC_UNIVERSAL_EXE"); u && *u) p = u;
+    if (const char* u = std::getenv("STONEFISH_UNIVERSAL_EXE"); u && *u) p = u;
     else {
         char buf[PATH_MAX];
         const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
@@ -188,8 +188,8 @@ struct Engine {
     }
 
     void cmd_uci() {
-        out("id name Chaotic 0.1");
-        out("id author the Chaotic developers (see AUTHORS file)");
+        out("id name Stonefish 0.1");
+        out("id author the Stonefish developers (see AUTHORS file)");
         out("option name Hash type spin default 64 min 1 max 16384");
         out("option name Threads type spin default 1 min 1 max 256");
         out(std::string("option name EvalFile type string default ") + DEFAULT_NET);
@@ -401,7 +401,7 @@ struct Engine {
 int uci_loop(int argc, char** argv) {
     Engine engine;
     std::string line;
-    // Command-line arguments are executed as one command (e.g. `chaotic bench 8`), then exit.
+    // Command-line arguments are executed as one command (e.g. `stonefish bench 8`), then exit.
     const bool once = argc > 1;
     if (once) {
         for (int i = 1; i < argc; ++i) line += (i > 1 ? " " : "") + std::string(argv[i]);
@@ -502,4 +502,4 @@ int uci_loop(int argc, char** argv) {
     return 0;
 }
 
-}  // namespace chaotic
+}  // namespace stonefish

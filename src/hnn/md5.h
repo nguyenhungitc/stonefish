@@ -1,13 +1,13 @@
 /*
-  Chaotic, a UCI chaotic jieqi engine
-  Copyright (C) 2026 The Chaotic developers (see AUTHORS file)
+  Stonefish, a UCI chaotic jieqi engine
+  Copyright (C) 2026 The Stonefish developers (see AUTHORS file)
 
-  Chaotic is free software: you can redistribute it and/or modify
+  Stonefish is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
-  Chaotic is distributed in the hope that it will be useful,
+  Stonefish is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
   GNU General Public License for more details.
@@ -23,7 +23,7 @@
 #include <cstring>
 #include <string>
 
-namespace chaotic {
+namespace stonefish {
 inline std::string md5_hex(const uint8_t* data, std::size_t n) {
     static const uint32_t K[64] = {
         0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501, 0x698098d8, 0x8b44f7af,
@@ -71,4 +71,4 @@ inline std::string md5_hex(const uint8_t* data, std::size_t n) {
         for (int j = 0; j < 4; ++j) { const uint8_t v = uint8_t(h[k] >> (8 * j)); out += hx[v >> 4]; out += hx[v & 15]; }
     return out;
 }
-}  // namespace chaotic
+}  // namespace stonefish

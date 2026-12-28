@@ -1,17 +1,17 @@
 #!/bin/sh
 
-# Gets the network of the engine, nets/chaotic.nnue, from the hidden git ref
-# refs/assets/net: a commit that holds only chaotic.nnue, published by
-# scripts/push_net.sh. The ref comes first: nets/chaotic.nnue is also in
+# Gets the network of the engine, nets/stonefish.nnue, from the hidden git ref
+# refs/assets/net: a commit that holds only stonefish.nnue, published by
+# scripts/push_net.sh. The ref comes first: nets/stonefish.nnue is also in
 # git, and is replaced when the ref holds another network. The tests, the
 # tools, fishtest and the release archive use it. Run it from anywhere in a git
 # clone of the repository.
 #
-# The network is an HNN net, raw (CHAOTNN1) or compressed (CHAOTNL1 /
-# CHAOTNZ1): the engine recognises the format by its first bytes, whatever the
+# The network is an HNN net, raw (STONENN1) or compressed (STONENL1 /
+# STONENZ1): the engine recognises the format by its first bytes, whatever the
 # file name.
 #
-# The ref is fetched from the remote origin, then from $CHAOTIC_NET_REPO if
+# The ref is fetched from the remote origin, then from $STONEFISH_NET_REPO if
 # that is set (when origin is a fork without the ref, or cannot be fetched
 # without a prompt, e.g. over ssh with a key that has a passphrase), at every
 # run: the copy is replaced when the network of the ref changed. `git clone`
@@ -24,24 +24,24 @@
 # With --require, a missing or invalid network is an error (exit status 1).
 #
 # Environment variables:
-#   CHAOTIC_NET_REF   the ref (default refs/assets/net)
-#   CHAOTIC_NET_REPO  a repository fetched after origin (default: none)
+#   STONEFISH_NET_REF   the ref (default refs/assets/net)
+#   STONEFISH_NET_REPO  a repository fetched after origin (default: none)
 
-_filename="chaotic.nnue"
-_ref="${CHAOTIC_NET_REF:-refs/assets/net}"
-_repo="${CHAOTIC_NET_REPO:-}"
+_filename="stonefish.nnue"
+_ref="${STONEFISH_NET_REF:-refs/assets/net}"
+_repo="${STONEFISH_NET_REPO:-}"
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root" || exit 1
 mkdir -p nets
 _dest="nets/$_filename"
 
-# A network the engine reads: an HNN net (CHAOTNN1, CHAOTNL1, CHAOTNZ1)
+# A network the engine reads: an HNN net (STONENN1, STONENL1, STONENZ1)
 is_valid() {
   [ -s "$1" ] || return 1
   _m=$(head -c 8 "$1" | od -An -c | tr -d ' \n')
   case $_m in
-    CHAOTNN1|CHAOTNL1|CHAOTNZ1) return 0 ;;
+    STONENN1|STONENL1|STONENZ1) return 0 ;;
   esac
   return 1
 }
@@ -67,7 +67,7 @@ fetch_network() {
     rm -f "$_tmp"
     if fetch_quiet "$_remote" "+$_ref:$_ref" && git cat-file blob "$_ref:$_filename" > "$_tmp" 2> /dev/null; then
       if ! is_valid "$_tmp"; then
-        echo "Note: $_filename of $_ref of $_remote is not a network this engine reads (HNN: CHAOTNN1, CHAOTNL1, CHAOTNZ1)."
+        echo "Note: $_filename of $_ref of $_remote is not a network this engine reads (HNN: STONENN1, STONENL1, STONENZ1)."
         continue
       fi
       if cmp -s "$_tmp" "$_dest"; then

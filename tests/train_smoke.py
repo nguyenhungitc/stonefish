@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Smoke test of the trainer (train/train.py) on the CPU: the path that makes the next network.
 
-  python3 tests/train_smoke.py BUILD/chaotic [--netpack BUILD/chaotic_netpack] [--require]
+  python3 tests/train_smoke.py BUILD/stonefish [--netpack BUILD/stonefish_netpack] [--require]
 
 1. The test network (tests/testnet.py) and the test network with palace inputs and threat features
    (--threats) are read as float
@@ -59,7 +59,7 @@ def main():
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         if netpack:
-            os.environ["CHAOTIC_NETPACK"] = netpack
+            os.environ["STONEFISH_NETPACK"] = netpack
         plain, thr = d / "net.hnn", d / "net-threats.hnn"
         run([sys.executable, str(ROOT / "tests" / "testnet.py"), str(plain)])
         run([sys.executable, str(ROOT / "tests" / "testnet.py"), str(thr), "--threats"])

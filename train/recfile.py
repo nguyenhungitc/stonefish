@@ -1,7 +1,7 @@
 """The file of training records written by the engine's self-play (src/selfplay.cpp): the one definition of the format on
 the Python side. Standard library only; raw() needs numpy.
 
-A file is a header of 118 bytes ("CHAOTREC", format version, record size, variant, zeros) and then records of 118 bytes.
+A file is a header of 118 bytes ("STONEREC", format version, record size, variant, zeros) and then records of 118 bytes.
 A file of another variant, another version, or without a header is refused.
 
   record    board u8[90]      piece codes a0..i9: kind (1..8 = K R N B A C P face-down) | colour << 4 (0 red, 1 black)
@@ -18,8 +18,8 @@ A file of another variant, another version, or without a header is refused.
 import os
 import struct
 
-MAGIC, VERSION, SIZE, CHAOTIC = b"CHAOTREC", 2, 118, 2
-HEADER = struct.pack("<8sHHB", MAGIC, VERSION, SIZE, CHAOTIC).ljust(SIZE, b"\0")
+MAGIC, VERSION, SIZE, STONEFISH = b"STONEREC", 2, 118, 2
+HEADER = struct.pack("<8sHHB", MAGIC, VERSION, SIZE, STONEFISH).ljust(SIZE, b"\0")
 FIELDS = [("board", "u1", (90,)), ("stm", "u1"), ("pool", "i1", (2, 7)), ("score", "<i2"), ("result", "i1"), ("flags", "u1"),
           ("ply", "<u2"), ("move", "<u2"), ("quiet", "u1"), ("own_quiet", "u1", (2,)), ("king_home", "i1", (2,))]  # np.dtype
 _RECORD = struct.Struct("<90sB14bhbBHHB2B2b")

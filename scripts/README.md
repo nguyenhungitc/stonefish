@@ -2,7 +2,7 @@
 
 | Script | What it does |
 | --- | --- |
-| `net.sh` | Fetches the default network `chaotic.nnue` from `refs/assets/net` into `nets/` ([README](../README.md#network)) |
+| `net.sh` | Fetches the default network `stonefish.nnue` from `refs/assets/net` into `nets/` ([README](../README.md#network)) |
 | `push_net.sh` | Publishes a network as the default one on `refs/assets/net` |
 | `package_binary.sh` | Packs a release archive: binary, network, README, AUTHORS, licence |
 | `pipeline.sh` | Runs **one training generation**: build → check → generate data → train → verify → SPRT → promote |
@@ -18,8 +18,8 @@ The rest of this file is about training: `pipeline.sh` and `autotune.sh`.
 
 The **reference engine** ("ref-engine" in file names and messages) is another
 chaotic jieqi engine, stronger than the current network, used as a teacher and a
-yardstick: any UCI engine that speaks Chaotic's FEN and move notation (a
-third-party engine, an older Chaotic build, ...). The scripts never depend on
+yardstick: any UCI engine that speaks Stonefish's FEN and move notation (a
+third-party engine, an older Stonefish build, ...). The scripts never depend on
 which engine it is: switching to another one, or running without one
 (`REF_MODE`, section 4.2), only changes the configuration (section 4.8).
 
@@ -94,15 +94,15 @@ scripts/pipeline.sh --test-telegram
 Steps of `-g N` (each one is skipped when its result is already there, so a
 run that stopped resumes where it stopped; `--force` redoes them):
 
-1. **build** `build/pipeline/chaotic`, `chaotic_difftest`, the referee
-   library and `chaotic_netpack` (`BUILD_ARCH`, `BUILD_OPTS`). The build is incremental: it only
+1. **build** `build/pipeline/stonefish`, `stonefish_difftest`, the referee
+   library and `stonefish_netpack` (`BUILD_ARCH`, `BUILD_OPTS`). The build is incremental: it only
    recompiles what changed (`--rebuild` builds from scratch).
 2. **gen0 net**: for `-g 0`, `nets/gen0.nnue` from `INIT_NET`, else
-   `nets/chaotic.nnue` (scripts/net.sh). Without either, the hand-written
+   `nets/stonefish.nnue` (scripts/net.sh). Without either, the hand-written
    evaluation plays and scores generation 0 and gen1 must beat it by SPRT;
    with `--source ref` no net is needed.
 3. **check**: perft 3, bench with the current net, the network evaluator
-   (`tests/hnn_smoke.py`), and 100 games of `chaotic_difftest` against the
+   (`tests/hnn_smoke.py`), and 100 games of `stonefish_difftest` against the
    referee.
 4. **data** `data/genN.bin` (`GAMES`) then `data/valN.bin` (`VAL_GAMES`), by
    `--source`:
@@ -121,8 +121,8 @@ run that stopped resumes where it stopped; `--force` redoes them):
 
    Scores of the reference engine are in its own units: their scale K is
    fitted once (`data/REF_NAME.scale`, `datatool.py fit-k`) and they are
-   rescaled by `CHAOTIC_K / K`; `CHAOTIC_K`, Chaotic's own scale, is fitted
-   the same way on the first data Chaotic scored (`data/chaotic.scale`)
+   rescaled by `STONEFISH_K / K`; `STONEFISH_K`, Stonefish's own scale, is fitted
+   the same way on the first data Stonefish scored (`data/stonefish.scale`)
    unless it is set. `FILE.src` names the engine that scored `FILE`.
 5. **train** on `data/gen{TRAIN_FROM..N}*.bin` (`TRAIN_WINDOW`, `EXTRA_TRAIN`),
    validated on the `valN*.bin` files, with `train/train.py`, starting from the
@@ -198,7 +198,7 @@ generation, until the stop rule of 4.5.
 | `off` | self | not used (no `REF_ENGINE` needed) |
 
 - **ref** (gen0): the reference engine plays and scores `GEN0_GAMES` games;
-  the starting net (`INIT_NET` or `nets/chaotic.nnue`) is trained further on
+  the starting net (`INIT_NET` or `nets/stonefish.nnue`) is trained further on
   them (`GEN0_EPOCHS`) and the new net must beat it by SPRT; after
   `DISTILL_PATIENCE` failures the loop goes on with distill. Without any net,
   the first net is trained from scratch and promoted without SPRT.
@@ -255,7 +255,7 @@ defaults in `src/search.cpp` by hand when convenient (the report lists them).
 Every decision is in `autotune/decisions.tsv`.
 
 `scripts/autotune.sh --options` runs one option cycle at once, without
-training: with the current net (`nets/genN.nnue`, or `nets/chaotic.nnue`
+training: with the current net (`nets/genN.nnue`, or `nets/stonefish.nnue`
 before gen1), the same decisions, state and Telegram messages, then the report.
 It needs no reference engine. Run it again to resume a stopped cycle or to
 test the undecided entries again.
@@ -358,14 +358,14 @@ scripts/pipeline.sh -g 1 --source self --config scripts/big.env   # nets/gen1.nn
 ```
 
 **Starting from another net.** The first net of a run (gen0) is `INIT_NET`,
-else `nets/chaotic.nnue`; every later generation trains from the current
+else `nets/stonefish.nnue`; every later generation trains from the current
 net, with its width and head. To start over from another net,
 archive the current run, then set `INIT_NET`:
 
 ```sh
 scripts/autotune.sh --stop
 scripts/autotune.sh --reset --yes      # autotune/ data/ runs/ logs/ nets/gen* → archive-DATE/
-                                       # (nets/chaotic.nnue stays; delete the archive when not needed)
+                                       # (nets/stonefish.nnue stays; delete the archive when not needed)
 echo 'INIT_NET=/path/to/other.nnue' >> scripts/pipeline.env
 nohup scripts/autotune.sh --supervise --self --games 1300000 --nodes 20000 \
   >> autotune/supervise.log 2>&1 &
@@ -403,7 +403,7 @@ tracked by git):
 | Directory | Contents |
 | --- | --- |
 | `build/pipeline/` | the engine, the difftest, the referee library and the network packer the scripts build |
-| `nets/` | `chaotic.nnue` (scripts/net.sh), `genN.nnue` (the net of every generation), `archive/` (vetoed nets) |
+| `nets/` | `stonefish.nnue` (scripts/net.sh), `genN.nnue` (the net of every generation), `archive/` (vetoed nets) |
 | `data/` | `genN*.bin` training records, `valN*.bin` validation records (`train/recfile.py`), `*.scale` score scales |
 | `runs/` | `genN/` trainer output, `sprt-genN-*` SPRT matches, `ref-*` reference engine games |
 | `logs/` | `pipeline-genN.log`, build, difftest and match logs |
