@@ -33,6 +33,10 @@
 #                     data and search depth are scaled up (level +1, up to LEVEL_CAP).
 #                     At LEVEL_CAP, PATIENCE more failures and an option cycle without
 #                     any gain → finished: the Elo is at its maximum for this setup.
+#                     Before that, the candidates against the current net whose SPRT
+#                     had no decision and a positive Elo play it again (new deals, at
+#                     most REMATCH_MAX of them): the first to win is promoted and the
+#                     loop goes on.
 #
 #  Before every run the build and test environment is checked and what is missing
 #  is installed (scripts/setup_env.sh: compiler, CMake, git, curl, Python, .venv
@@ -165,6 +169,7 @@ if [[ "$REF_MODE" == teach ]]; then FIRST_STAGE=ref; else FIRST_STAGE=self; fi
 # measuring against the reference engine
 : "${EXT_LIMIT:=--movetime 200}"  # match.py limit of both engines (--movetime MS, --nodes N, --depth D or --tc B+I)
 : "${EXT_PAIRS:=400}"; : "${EXT_HASH:=64}"; : "${EXT_SEED:=20261111}"; : "${EXT_VETO:=1}"
+: "${REMATCH_MAX:=4}"             # undecided candidates that play again before the loop finishes (0 = none)
 : "${MATCH_EARLIER:=}"            # also SPRT these epochs: "best" is always tried, then "last"
 # options
 : "${OPT_PLAN:=$SCRIPT_DIR/option-plan.env}"
@@ -635,8 +640,79 @@ check_new_net() {   # check_new_net GEN STAGE
   return 0
 }
 
+# The undecided candidates against genG with a positive Elo, best SPRT first: "NET ELO LLR" per line (each net once).
+rematch_list() {   # rematch_list NEXT
+  "$PYTHON" - "$1" "$REMATCH_MAX" <<'EOF'
+import glob, hashlib, json, os, sys
+nxt, most = sys.argv[1], int(sys.argv[2])
+found = [(f, f"runs/gen{nxt}") for f in glob.glob(f"runs/sprt-gen{nxt}-*/summary.json")]
+found += [(f, os.path.dirname(os.path.dirname(f))) for f in glob.glob(f"runs/gen{nxt}.try*/sprt-gen{nxt}-*/summary.json")]
+rows, seen = [], set()
+for f, d in found:
+    net = f"{d}/{os.path.basename(os.path.dirname(f)).split('-', 2)[-1]}.hnn"
+    s = json.load(open(f))
+    sprt = s.get("sprt") or {}
+    if sprt.get("result") == "inconclusive" and s["pent"]["elo"] > 0 and os.path.isfile(net):
+        rows.append((-sprt["llr"], hashlib.md5(open(net, "rb").read()).hexdigest(), net, s["pent"]["elo"]))
+for llr, md5, net, elo in sorted(rows):
+    if md5 not in seen and len(seen) < most:
+        seen.add(md5)
+        print(net, f"{elo:+.1f}", f"{-llr:.2f}")
+EOF
+}
+rematch() {   # 0: a candidate won and is promoted, 1: none, 2: error (a stopped match goes on where it was)
+  (( REMATCH_MAX > 0 && ! DRY_RUN )) || return 1
+  local g next list lim sprt model pairs alpha use n i=0 net elo llr name owner arch d
+  g=$(cur_gen); next=$(( g + 1 )); (( g >= 0 )) || return 1
+  list=$(rematch_list "$next") || return 2
+  [[ -n "$list" ]] || return 1
+  n=$(wc -l <<< "$list")
+  # the limits of the SPRT of pipeline.sh
+  { read -r lim; read -r sprt; read -r model; read -r pairs; } < <(
+    # shellcheck disable=SC1091
+    source "$AT_DIR/run.env" > /dev/null 2>&1
+    if [[ -n "${MATCH_TC:-}" ]]; then echo "--tc $MATCH_TC"; elif (( ${MATCH_MOVETIME:-0} > 0 )); then echo "--movetime $MATCH_MOVETIME"
+    elif (( ${MATCH_DEPTH:-0} > 0 )); then echo "--depth $MATCH_DEPTH"; else echo "--nodes ${MATCH_NODES:-20000}"; fi
+    echo "${SPRT:-0 5}"; echo "${SPRT_MODEL:-logistic}"; echo "${MATCH_MAX_PAIRS:-4000}")
+  alpha=$(awk -v n="$n" 'BEGIN{printf "%.6f", 0.05 / n}')   # n chances to win by luck share the 5% risk
+  use=$(match_opts)
+  say "🔁 gen$g: $n undecided candidate(s) play again before finishing (new deals, $lim, SPRT [$sprt], at most $pairs pairs each)"
+  while read -r net elo llr <&3; do
+    i=$(( i + 1 ))
+    name="rematch-g$g-$(md5sum < "$net" | cut -c1-8)-$(opts_hash "$use|$lim|$sprt|$model|$pairs|$alpha")"
+    if [[ ! -f "$RES_DIR/$name/summary.json" ]]; then
+      log "  [$i/$n] $net (first SPRT: Elo $elo, LLR $llr) → $RES_DIR/$name"
+      # shellcheck disable=SC2086
+      "$PYTHON" tools/match.py --engine "new=$ENGINE:$(commas "EvalFile=$ROOT/$net $use")" \
+        --engine "old=$ENGINE:$(commas "EvalFile=$ROOT/$(net_of "$g") $use")" --games $(( 2 * pairs )) $lim \
+        --hash "${MATCH_HASH:-16}" --concurrency "$MATCH_WORKERS" --seed $(( 20270101 + g * 7919 )) \
+        --sprt $sprt --sprt-model "$model" --sprt-alpha "$alpha" --resume --out "$RES_DIR/$name" \
+        > "$RES_DIR/$name.log" 2>&1 3<&- &
+      wait $! || { log "match.py failed ($name), see $RES_DIR/$name.log"; return 2; }
+    fi
+    run_match "$name" || return 2   # only reads the result
+    say "🔁 [$i/$n] $net: $M_DEC · $M_LINE"
+    [[ "$M_DEC" == H1 ]] || continue
+    if [[ "$net" == "runs/gen$next/"* ]]; then   # as pipeline.sh: best.pt is the state of the promoted net
+      [[ "$net" == */best.hnn ]] || cp "${net%.hnn}.pt" "runs/gen$next/best.pt" || return 2
+    elif [[ -d "runs/gen$next" ]]; then          # another attempt's state: out of the way, the next one trains from the net
+      owner=$(st "train_dir_owner_g$g" last); arch="runs/gen$next.try$owner"; [[ -e "$arch" ]] && arch="$arch.$(date +%s)"
+      mv "runs/gen$next" "$arch" || return 2
+      for d in runs/sprt-gen"$next"-*; do [[ -d "$d" ]] && mv "$d" "$arch/$(basename "$d")"; done
+    fi
+    cp "$net" "$(net_of "$next").tmp" && mv -f "$(net_of "$next").tmp" "$(net_of "$next")" || return 2
+    ST[fails]=0; ST[promos]=$(( $(st promos 0) + 1 )); state_save
+    say "🏆 gen$next PROMOTED in the rematch: $net beat gen$g ($M_LINE). Training goes on."
+    [[ "$TG_SEND_NET" == off ]] || tg_doc "$(net_of "$next")" "gen$next (promoted in the rematch against gen$g)" "gen$next.nnue"
+    return 0
+  done 3<<< "$list"
+  say "🔁 gen$g: no candidate won its rematch"
+  return 1
+}
+
 check_stop() {   # 0 if finished
   if [[ "$(st stage)" == self ]] && (( $(st level 0) >= LEVEL_CAP && $(st fails 0) >= PATIENCE )); then
+    rematch; case $? in 0) return 1 ;; 2) say "❌ Rematch failed — see $LOGF"; exit 1 ;; esac
     if (( OPT_PLAN_OK && ! NO_OPTS )) && [[ "$(st opt_last_gen)" != "$(cur_gen)" || "$(st opt_running)" == 1 ]]; then
       say "⛰ Level $LEVEL_CAP and $PATIENCE failures in a row → one more option cycle before stopping"
       option_cycle || { say "❌ Option cycle failed — see $LOGF"; exit 1; }

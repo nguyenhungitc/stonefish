@@ -269,6 +269,12 @@ option cycle without gain: "finished", with the final net and
 `autotune/REPORT.md`. `MAX_HOURS` stops earlier (resumable). Publish the final
 net with `scripts/push_net.sh nets/genN.nnue`.
 
+Before the loop finishes, the candidates against the current net whose SPRT had
+no decision and a positive Elo play it again on new deals, the highest LLR
+first (at most `REMATCH_MAX`, 0 = none; they share the 5 % risk of a wrong H1).
+The first to win is promoted and the loop goes on. The results are in
+`autotune/results/rematch-*`.
+
 ### 4.6. Recovery
 
 Every step is saved in `autotune/state.sh`; finished matches are reused from
