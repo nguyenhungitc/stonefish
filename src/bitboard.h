@@ -189,8 +189,7 @@ inline void scan4(int s, Bitboard occ, int (&f1)[4], int (&f2)[4]) {
     }
 }
 
-// Attack sets (computed from the rays; used by attackers_to-style queries and by the att
-// threat prototype). rook_attacks: empty squares up to and including the first blocker on each ray;
+// Attack sets, computed from the rays. rook_attacks: empty squares up to and including the first blocker on each ray;
 // cannon_attacks: the second blocker on each ray (capture targets); cannon quiet moves = rook_attacks & ~occ.
 inline Bitboard rook_attacks(int s, Bitboard occ) {
     Bitboard a = 0;

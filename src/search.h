@@ -52,7 +52,7 @@ struct SearchResult {
     std::vector<Move> pv;
 };
 
-// Tunable integer parameters exposed as UCI spin options (for SPSA later).
+// Tunable integer parameters exposed as UCI spin options (tuned with tools/spsa.py or fishtest).
 struct Param {
     const char* name;
     int* value;
@@ -92,7 +92,7 @@ void init();  // tables and LMR (call again after changing LMR parameters)
 uint64_t perft(const Position& pos, int depth);   // a face-down piece is that of its start square
 double perft_chance(Position& pos, int depth, uint64_t& leaves);  // expands reveals, returns probability mass
 // Static exchange evaluation of a pseudo-legal base move: does the side to move net >= threshold on its
-// target square? Face-down movers and victims count at their side's expected identity value.
+// target square? Face-down movers and victims count DarkValue; an own face-down victim counts against the mover.
 bool see_ge(const Position& pos, Move m, int threshold);
 int see_value(const Position& pos, Move m);  // exact SEE value (search over thresholds)
 

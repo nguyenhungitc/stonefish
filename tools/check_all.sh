@@ -18,6 +18,7 @@
 #                     (the same signature: use a BUILD directory of its own)
 #   DIFFTEST_GAMES=1000 DIFFTEST_SEED=1   the differential test of the engine against the referee
 #   THREAT_GAMES=500  random games of the threat features' test (build/stonefish_threattest)
+#   PLAY_PORT=8791    the port of the local board's smoke test (tests/play_smoke.py)
 #   UNIVERSAL=1       also build the universal binary (BUILD/universal-bin, -DSTONEFISH_UNIVERSAL=ON) and check every
 #                     build of it this CPU runs (tests/universal_smoke.py); off by default (it builds the engine
 #                     once per instruction set)

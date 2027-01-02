@@ -33,7 +33,7 @@ def l2_inputs(l1):
 def read(path):
     b = open(path, "rb").read()
     if b[:8] != MAGIC:
-        raise ValueError(f"{path}: not a raw HNN net (STONENN1); decompress a .nnue first (tools/hnn/stonefish_netpack d)")
+        raise ValueError(f"{path}: not a raw HNN net (STONENN1); decompress a .nnue first (build/stonefish_netpack d)")
     version, W, nf, scheme, npsqt, nst, l1, l2 = struct.unpack_from("<8I", b, 8)
     if version not in (1, 3) or npsqt != NPSQT or nst != NST or scheme not in (0, 1) or nf != nfeat(scheme):
         raise ValueError(f"{path}: unsupported HNN header (version {version}, W {W}, scheme {scheme})")

@@ -121,7 +121,7 @@ inline int32_t propagate_fast(const FastHead& H, const uint8_t* l1w, const uint8
 #if defined(STONEFISH_NN_AVX512) || defined(STONEFISH_NN_DP256)
     if (true) {
 #if defined(STONEFISH_NN_AVX512)
-        // isa 2026-10-30: zmm accumulators (L1 16: one zmm per input, L1 32: two); VNNI: dpbusd = maddubs + madd exactly
+        // zmm accumulators (L1 16: one zmm per input, L1 32: two); VNNI: dpbusd = maddubs + madd exactly
         constexpr int NZ = L1_ / 16;
         __m512i z0[NZ], z1[NZ];
         for (int k = 0; k < NZ; ++k) { z0[k] = _mm512_load_si512(H.l1b + 16 * k); z1[k] = _mm512_setzero_si512(); }

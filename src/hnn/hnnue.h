@@ -20,7 +20,7 @@
 // and a head of layer stacks on the pairwise FT product. Trained by train/train.py.
 //
 // Inputs per perspective P: 16 piece kinds (own/opponent x K R N B A C P face-down) x 90 points, oriented so that P's
-// home rank is rank 0 (nnue::orient), plus 32 urn thresholds "urn[c][slot] >= j" (own colour first; urn_feat layout; a
+// home rank is rank 0 (orient in hnnue.cpp), plus 32 urn thresholds "urn[c][slot] >= j" (own colour first; urn_feat layout; a
 // hidden king is the last threshold of its colour), plus, with input scheme 1 (header field), 2 x 56 palaces: where
 // each revealed king's palace is (own first; palace_feat layout; none for a hidden king). The king's square does not
 // tell the palace once the king has moved. Input scheme 0 has no palaces.

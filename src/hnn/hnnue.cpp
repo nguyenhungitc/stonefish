@@ -78,7 +78,7 @@ alignas(64) int32_t g3_l2b[NSTACKS][64];
 alignas(64) int8_t g3_l2w[NSTACKS][64 * 64];
 int32_t g3_fb[NSTACKS];
 alignas(64) int8_t g3_fw[NSTACKS][128];
-// re-laid-out stacks for the AVX2 fast kernel (headfast.h); g_fast = L1 (16 or 32) when the net's head is
+// re-laid-out stacks for the fast kernel (headfast.h); g_fast = L1 (16 or 32) when the net's head is
 // W -> L1 -> 32 -> 1 without sq2 (all version-1 nets, version-3 L2 32 no sq2), else 0 (generic kernels above)
 int g_fast = 0;
 alignas(64) nnk::FastHead g_fh[NSTACKS];

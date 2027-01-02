@@ -45,7 +45,7 @@ That means:
 - **Check the rules.** Jieqi has several regional rule variants. The rules we
   implement are listed in the README. If something differs from the rules you
   play by (advisors and elephants after a reveal, soldiers revealed on the back
-  rank, the 80-ply no-capture rule, repetition and chase rules), open an issue
+  rank, the 80-ply rule, repetition and chase rules), open an issue
   and tell us which rules are the common ones. Where the published rules are
   silent, the referee (`tools/native/`) follows the conventions listed in the
   README; a report that it disagrees with another implementation or a
@@ -226,13 +226,17 @@ other settings), and checks:
   move's feature changes agrees with the reference one, the active features
   before a move changed by it are those after it, and the accumulator updated
   move by move equals a full computation;
+- the referee and the engine against `docs/rules_reference.py`, the cases and
+  the sample games of `docs/` (`tests/stonefish_referee.py`,
+  `tests/stonefish_uci.py`);
 - the network evaluator against reference values, which network the engine
   loads (`EvalFile`, else the embedded one, else an error:
   `tests/evalfile_smoke.py`), pondering, the referee's
   library from Python, output to a slow reader (`tests/slow_reader.py`),
   refereed matches (`tests/match_smoke.py`), the local
-  board, and the trainer on the CPU (when
-  PyTorch is installed).
+  board, fishtest's games (`tests/fishtest_smoke.py`), the training records
+  (`tests/record_test.py`), and the trainer on the CPU (when PyTorch is
+  installed).
 
 It prints a summary and fails if any step fails. The bench signature by hand:
 

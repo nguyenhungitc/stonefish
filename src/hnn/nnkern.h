@@ -38,7 +38,7 @@
 #define STONEFISH_NN_DP256 1
 #define STONEFISH_DP256(a, x, w) _mm256_dpbusd_avx_epi32(a, x, w)
 #endif
-// isa 2026-10-30: 128-bit kernels for the pre-AVX2 x86 tiers (SSE2 / SSSE3 / SSE4.1) and ARM NEON (armv7-neon, armv8,
+// 128-bit kernels for the pre-AVX2 x86 tiers (SSE2 / SSSE3 / SSE4.1) and ARM NEON (armv7-neon, armv8,
 // armv8.2 dotprod). Integer results identical to the scalar / AVX2 code (exact int8 x uint8 dot products, wrapping
 // int16 / int32 adds, same clamps and shifts).
 #if !defined(STONEFISH_NN_AVX2) && (defined(__SSE2__) || defined(_M_X64))
@@ -562,7 +562,7 @@ inline int pairwise_nnz(const int16_t* us, const int16_t* them, int W, uint8_t* 
     }
     return n;
 #elif defined(STONEFISH_NN_AVX512)
-    // isa 2026-10-30: 64 output bytes per step; nonzero 4-byte chunks from one 16-bit test mask (VBMI2: compress the
+    // 64 output bytes per step; nonzero 4-byte chunks from one 16-bit test mask (VBMI2: compress the
     // chunk indices, else two 8-bit table lookups). Same bytes, same ascending list as the AVX2 code.
     const __m512i z = _mm512_setzero_si512(), mx = _mm512_set1_epi16(127), perm = _mm512_setr_epi64(0, 2, 4, 6, 1, 3, 5, 7);
 #if defined(__AVX512VBMI2__)

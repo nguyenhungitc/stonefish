@@ -62,7 +62,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT" || exit 1                  # nets/, data/, runs/, logs/ live at the root (ignored by git)
 
-usage() { sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; cat <<'EOF'
+usage() { sed -n '2,/^# =\{9,\}$/p' "$0" | sed 's/^# \{0,1\}//'; cat <<'EOF'
 Options:
   -g, --gen N          Generation number of the current net (required, except --build-only, --test-telegram)
       --source S       self | distill | ref (default: $SOURCE, else ref for -g 0 without a net if there is a reference engine, self otherwise)

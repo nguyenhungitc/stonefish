@@ -4,11 +4,11 @@
 The net: piece-square features (no king buckets: a king may be face down) + 32 urn thresholds (no face-down variant doubling), the head
 (pairwise FT product, 16 layer stacks by piece count x face-down pieces, W -> 16 -> [sqr, crelu] -> 32 -> 1 + skip,
 16-bucket PSQT, post-processing). Exported as a raw STONENN1 file (best.hnn, last.hnn) that EvalFile takes as it is;
-tools/hnn/stonefish_netpack z packs it into the smaller compressed .nnue.
+stonefish_netpack z (built by CMake, build/stonefish_netpack) packs it into the smaller compressed .nnue.
 
 Target in win-probability space: wt * sigmoid(teacher / K) + ws * sigmoid(score / K) + wr * (result + 1) / 2, K fitted
 on the data (--k to fix it). The teacher is optional (--wt 0): an HNN net with the standard head (.hnn, or a compressed
-.nnue, decoded with tools/hnn/stonefish_netpack), evaluated exactly as the engine does (hnn_ref.py).
+.nnue, decoded with stonefish_netpack), evaluated exactly as the engine does (hnn_ref.py).
 
 The next net of a published one: --init NET (the .nnue or .hnn file) starts from its weights exactly, with its own
 width, head and threat features (hnn_file.py); scripts/pipeline.sh does this for the first
@@ -366,7 +366,7 @@ HNN_MAGIC, NETPACK_MAGICS = b"STONENN1", (b"STONENZ1", b"STONENL1")
 
 
 def unpack_net(path):
-    """Decompress a STONENZ1 / STONENL1 net to a temporary .hnn with tools/hnn/stonefish_netpack.
+    """Decompress a STONENZ1 / STONENL1 net to a temporary .hnn with stonefish_netpack.
     The tool is taken from $STONEFISH_NETPACK, from PATH, or compiled from tools/hnn/netpack_tool.cpp ($CXX, default g++)."""
     import shutil, subprocess, tempfile
     here = Path(__file__).resolve().parent

@@ -66,8 +66,7 @@ int P_ContHist = 1;          // continuation history (1- and 2-ply) for quiet or
 int P_CapHist = 1;           // capture history for capture ordering
 int P_Improving = 1;         // "improving" adjustments to LMP / LMR / RFP
 int P_QsBoundPly = 0;        // quiescence plies at which a side bound to reveal or capture searches all these moves
-                             // (0: it may stand pat); with both sides near the limit the tree explodes. Elo of 0
-                             // against no limit: +26 [+10, +42] at 2,500 nodes per move, +2 +- 9 at 15,000
+                             // (0: it may stand pat); with both sides near the limit the tree explodes
 int P_QsTT = 1;              // transposition table in quiescence
 int P_CheckExt = 1;          // check extension: 0 = off, 1 = while ply < 2*rootDepth+4, 2 = while ply < rootDepth
 int P_QsSee = 1;             // quiescence skips captures with SEE < -QsSeeMargin (0 = attacker-value test)
@@ -628,8 +627,9 @@ Value Worker::child_reveal(Move m, Value alpha, Value beta, int depth, int ply, 
 }
 
 // Evaluates a move that does not take a king from the side to move's perspective. A face-down mover turns it into a
-// chance node over the urn; outcomes are averaged in expected-score space with Star1 windows.
-// Chance results are fail-hard: alpha (fail low), beta (fail high) or an exact value in between.
+// chance node over the urn, worth the mean of its outcomes in expected-score space. The outcomes are searched by
+// shallow probes and the most numerous one at full depth (ChanceMix, the default in the main search), or else all alike,
+// with the parent's window (ChanceMode 1) or exact Star1 windows (0). A result at or outside the window is a bound.
 Value Worker::child_core(Move m, Value alpha, Value beta, int depth, int ply, bool pvNode, bool cutNode, int qply) {
     Position& p = pos;
     curMove[ply] = base_move(m);
@@ -658,8 +658,9 @@ Value Worker::child_core(Move m, Value alpha, Value beta, int depth, int ply, bo
     const Outcomes oc(p, m);
     const int n = oc.n;
     const int* cnt = oc.cnt;
-    // Bounded chance expansion: deep in quiescence or beyond MaxChanceLayers+1 chance layers on this
-    // line, play one representative reveal (the identity whose value is closest to the urn mean).
+    // Bounded chance expansion: where chance_capped says so (in quiescence after its first ply, or when the line has
+    // used its MaxChanceLayers and depth < ChanceXDepth), play one representative reveal (the identity whose value is
+    // closest to the urn mean).
     int repI = 0;  // the outcomes are sorted by weight: 0 is the most likely identity
     if (n > 1) {
         const int mean = urn_mean_value(p, us);
@@ -874,7 +875,8 @@ Value Worker::qsearch(Value alpha, Value beta, int ply, int qply) {
     if (Value over; ply > 0 && game_over(ply, over)) return over;
     if (ply >= MAX_PLY) return rule40(eval_at(ply));
     const Color us = p.stm;
-    // In check, or bound to reveal or capture, the side to move cannot stand pat: every legal move is searched.
+    // In check the side to move cannot stand pat: every legal move is searched. So too, in the first QsBoundPly plies
+    // (0 by default: none), for a side bound to reveal or capture.
     const bool isBound = (inCheck || qply < P_QsBoundPly) && p.bound(), allMoves = inCheck || isBound;
     bool ttHit = false;
     TTSlot* tte = nullptr;

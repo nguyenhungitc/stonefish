@@ -79,7 +79,8 @@ E  = p⁺ · 1 + p⁻ · 0 + (1 − p⁺ − p⁻) · E[next position, knowing t
 - A captured face-down piece whose identity is unknown stays in the pool: each remaining face-down piece is still distributed uniformly over the pool, apart from the kings as above.
 - A node whose side to move can take the revealed king is worth `mate_in(ply + 1)`. `mate` scores count up to the **move that captures the king**.
 - Without a safe move, `bestmove` is still a legal move: the opponent may miss the capture.
-- A side bound by the 10-move limit cannot stand pat in quiescence, and a side whose counter is 9 or 10 makes no null move: having to capture or reveal can hurt.
+- Having to capture or reveal can hurt: a side whose counter is 9 or 10 makes no null move, and one bound by the 10-move limit gets no reverse futility cut. In quiescence it may stand pat all the same;
+  `QsBoundPly` (0 by default) is the number of quiescence plies at which it searches all its captures and reveals instead.
 
 ## 4. Repetition and chase
 

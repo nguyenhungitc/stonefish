@@ -87,7 +87,7 @@ constexpr Value VALUE_INFINITE = 32001;
 constexpr Value VALUE_NONE = 32002;
 constexpr Value VALUE_MATE_IN_MAX_PLY = VALUE_MATE - MAX_PLY;
 constexpr Value VALUE_MATED_IN_MAX_PLY = -VALUE_MATE_IN_MAX_PLY;
-constexpr Value VALUE_KNOWN_WIN = 20000;   // cap for aggregated chance values / repetition wins
+constexpr Value VALUE_KNOWN_WIN = 20000;   // a win by repetition; a score from here on is a known win
 constexpr Value mate_in(int ply) { return VALUE_MATE - ply; }
 constexpr Value mated_in(int ply) { return -VALUE_MATE + ply; }
 

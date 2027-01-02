@@ -7,9 +7,8 @@ them, are shuffled together: a piece belongs to the side of its colour once it
 is revealed, whoever moved it, and a king's palace is where it was revealed. [AUTHORS](AUTHORS) names the projects it is
 derived from.
 
-> **Under construction.** The engine's rules, FEN and UCI are those of chaotic
-> jieqi ([`docs/`](docs/README.md) has the rules and the status). Its
-> [network](#network) is published apart from the code, and the build embeds it.
+[`docs/`](docs/README.md) has the full rules and the design of the engine. The
+[network](#network) is published apart from the code, and the build embeds it.
 
 It is written in C++20 and has:
 
@@ -404,8 +403,9 @@ goes on with the urn unchanged and D − 1 face-down pieces.
 * The rules in search are those of the referee: no legal move loses; at a
   repetition the side responsible for a perpetual check or, with
   `ChaseRule 1` (the default), a perpetual chase loses (a port of the
-  referee's chase classification); otherwise a repetition and the 80-ply
-  rule draw.
+  referee's chase classification); otherwise the side that just moved loses
+  if it still has face-down pieces, else the repetition is a draw. The 80-ply
+  rule draws.
 
 ### Network ([`src/hnn/`](src/hnn/))
 
